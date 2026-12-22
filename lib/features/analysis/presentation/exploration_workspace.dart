@@ -8,8 +8,10 @@ import 'package:flutter/scheduler.dart';
 import '../../../domain/analysis/exploration_repository.dart';
 import '../../../domain/analysis/exploration_session.dart';
 import '../../../domain/training/puzzle_evaluator.dart';
+import '../../../shared/presentation/study_immersive_scope.dart';
 import '../../../shared/presentation/study_layout.dart';
 import 'analysis_panel.dart';
+import 'book_line_table.dart';
 import 'exploration_board.dart';
 import 'exploration_move_tree.dart';
 
@@ -447,8 +449,16 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     }
   }
 
+  // Analysis takes the whole screen: its own header replaces the host's app
+  // bar, so there is one title and one back action.
   @override
   Widget build(BuildContext context) {
+    return StudyImmersiveRequest(
+      child: SafeArea(bottom: false, child: _buildWorkspace(context)),
+    );
+  }
+
+  Widget _buildWorkspace(BuildContext context) {
     final session = _session;
     if (_loading || session == null) {
       return const Center(child: CircularProgressIndicator());
@@ -621,6 +631,9 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
       children: [
+        // The line that led here, from the start of the block, so the
+        // analysis carries the whole game rather than starting mid-air.
+        BookLineTable(origin: widget.origin),
         Text(
           'Exploring from $from',
           maxLines: 1,

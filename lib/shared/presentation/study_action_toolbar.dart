@@ -230,8 +230,7 @@ final class StudyActionToolbar extends StatelessWidget {
     );
   }
 
-  IconData get _nextIcon =>
-      nextLabel == 'Back to book'
+  IconData get _nextIcon => nextLabel == 'Back to book'
       ? Icons.library_books_outlined
       : Icons.skip_next;
 

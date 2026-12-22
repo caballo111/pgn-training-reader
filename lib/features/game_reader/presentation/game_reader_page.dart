@@ -8,6 +8,7 @@ import '../../../domain/chess_content/chess_content.dart';
 import '../../../domain/chess_content/content_type.dart';
 import '../../../shared/presentation/study_action_toolbar.dart';
 import '../../../shared/presentation/study_block_navigation.dart';
+import '../../../shared/presentation/study_immersive_scope.dart';
 import '../../../shared/presentation/study_mode.dart';
 import 'text_view.dart';
 
@@ -92,6 +93,10 @@ final class GameReaderPageState extends State<GameReaderPage> {
   Future<void>? _activeExplorationReturn;
   final GlobalKey<TextViewState> _textViewKey = GlobalKey<TextViewState>();
 
+  /// Full-screen requests from analysis; while any is open the app bar hides.
+  /// Not disposed: a request leaving with the page may still count down once.
+  final ValueNotifier<int> _immersive = ValueNotifier<int>(0);
+
   bool get isExploring =>
       (_textViewKey.currentState?.isExploring ?? false) ||
       (widget.isNestedExploring?.call() ?? false);
@@ -149,10 +154,15 @@ final class GameReaderPageState extends State<GameReaderPage> {
   @override
   void initState() {
     super.initState();
+    _immersive.addListener(_immersiveChanged);
     if (content.contentType == ContentType.puzzle &&
         widget.puzzleViewBuilder != null) {
       _puzzleMode = StudyMode.reading;
     }
+  }
+
+  void _immersiveChanged() {
+    if (mounted) setState(() {});
   }
 
   void _setPuzzleMode(StudyMode mode) {
@@ -241,6 +251,7 @@ final class GameReaderPageState extends State<GameReaderPage> {
 
   @override
   void dispose() {
+    _immersive.removeListener(_immersiveChanged);
     _readerSaveTimer?.cancel();
     super.dispose();
   }
@@ -336,121 +347,120 @@ final class GameReaderPageState extends State<GameReaderPage> {
             extraMenuItems: toolbarMenuItems,
           )
         : null;
-    final surface = Scaffold(
-      appBar: AppBar(
-        centerTitle: false,
-        scrolledUnderElevation: 0,
-        toolbarHeight: widget.bookName == null
-            ? null
-            : 44 + 20 * MediaQuery.textScalerOf(context).scale(1.0),
-        title: widget.bookName == null
-            ? null
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.bookName!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
+    final appBar = AppBar(
+      centerTitle: false,
+      scrolledUnderElevation: 0,
+      toolbarHeight: widget.bookName == null
+          ? null
+          : 44 + 20 * MediaQuery.textScalerOf(context).scale(1.0),
+      title: widget.bookName == null
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.bookName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    if (_puzzleMode case final mode?)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 8),
+                        child: Semantics(
+                          label: mode == StudyMode.reading
+                              ? mode.label
+                              : 'Casual practice, ${mode.label}',
+                          excludeSemantics: true,
+                          child: Text(
+                            mode.label,
+                            style: Theme.of(context).textTheme.labelMedium,
+                          ),
                         ),
                       ),
-                      if (_puzzleMode case final mode?)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 8),
-                          child: Semantics(
-                            label: mode == StudyMode.reading
-                                ? mode.label
-                                : 'Casual practice, ${mode.label}',
-                            excludeSemantics: true,
-                            child: Text(
-                              mode.label,
-                              style: Theme.of(context).textTheme.labelMedium,
-                            ),
-                          ),
+                  ],
+                ),
+                Text(
+                  [
+                    if (widget.section?.trim().isNotEmpty == true)
+                      widget.section!,
+                    'Block ${widget.blockNumber}',
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
+            ),
+      bottom: widget.bookName != null
+          ? null
+          : PreferredSize(
+              preferredSize: Size.fromHeight(titleHeight),
+              child: SizedBox(
+                width: double.infinity,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: widget.bookName == null
+                            ? titleStyle
+                            : Theme.of(context).textTheme.titleMedium,
+                      ),
+                      if (widget.blockNumber != null)
+                        Text(
+                          [
+                            if (widget.section?.trim().isNotEmpty == true)
+                              widget.section!,
+                            'Block ${widget.blockNumber}',
+                          ].join(' · '),
+                          style: Theme.of(context).textTheme.labelMedium,
                         ),
                     ],
                   ),
-                  Text(
-                    [
-                      if (widget.section?.trim().isNotEmpty == true)
-                        widget.section!,
-                      'Block ${widget.blockNumber}',
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-        bottom: widget.bookName != null
-            ? null
-            : PreferredSize(
-                preferredSize: Size.fromHeight(titleHeight),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: widget.bookName == null
-                              ? titleStyle
-                              : Theme.of(context).textTheme.titleMedium,
-                        ),
-                        if (widget.blockNumber != null)
-                          Text(
-                            [
-                              if (widget.section?.trim().isNotEmpty == true)
-                                widget.section!,
-                              'Block ${widget.blockNumber}',
-                            ].join(' · '),
-                            style: Theme.of(context).textTheme.labelMedium,
-                          ),
-                      ],
-                    ),
-                  ),
                 ),
               ),
-        actions: [
-          if (widget.onBookSettings != null &&
-              (content.contentType == ContentType.puzzle ||
-                  !useBoardActionMenu))
-            IconButton(
-              tooltip: 'Book settings',
-              onPressed: _saving ? null : widget.onBookSettings,
-              icon: const Icon(Icons.settings_outlined),
             ),
-          if (widget.onClassificationOverride != null && !useBoardActionMenu)
-            PopupMenuButton<ContentType>(
-              tooltip: 'Change content type',
-              enabled: !_saving,
-              onSelected: _override,
-              itemBuilder: (_) => [
-                for (final type in const [ContentType.text, ContentType.puzzle])
-                  if (type != ContentType.puzzle ||
-                      content.contentType == ContentType.puzzle ||
-                      content.rootMoves.isNotEmpty &&
-                          content.instructionalPlaceholder == null)
-                    CheckedPopupMenuItem(
-                      value: type,
-                      checked: content.contentType == type,
-                      child: Text(
-                        type == ContentType.text
-                            ? 'Study text / game'
-                            : 'Puzzle',
-                      ),
+      actions: [
+        if (widget.onBookSettings != null &&
+            (content.contentType == ContentType.puzzle ||
+                !useBoardActionMenu))
+          IconButton(
+            tooltip: 'Book settings',
+            onPressed: _saving ? null : widget.onBookSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
+        if (widget.onClassificationOverride != null && !useBoardActionMenu)
+          PopupMenuButton<ContentType>(
+            tooltip: 'Change content type',
+            enabled: !_saving,
+            onSelected: _override,
+            itemBuilder: (_) => [
+              for (final type in const [ContentType.text, ContentType.puzzle])
+                if (type != ContentType.puzzle ||
+                    content.contentType == ContentType.puzzle ||
+                    content.rootMoves.isNotEmpty &&
+                        content.instructionalPlaceholder == null)
+                  CheckedPopupMenuItem(
+                    value: type,
+                    checked: content.contentType == type,
+                    child: Text(
+                      type == ContentType.text ? 'Study text / game' : 'Puzzle',
                     ),
-              ],
-              icon: const Icon(Icons.more_vert),
-            ),
-        ],
-      ),
+                  ),
+            ],
+            icon: const Icon(Icons.more_vert),
+          ),
+      ],
+    );
+    final surface = Scaffold(
+      appBar: _immersive.value > 0 ? null : appBar,
       bottomNavigationBar:
           widget.showBlockNavigation &&
               (widget.unavailableMessage != null ||
@@ -530,7 +540,10 @@ final class GameReaderPageState extends State<GameReaderPage> {
               ),
             },
     );
-    final guardedSurface = IgnorePointer(ignoring: _saving, child: surface);
+    final guardedSurface = IgnorePointer(
+      ignoring: _saving,
+      child: StudyImmersiveScope(requests: _immersive, child: surface),
+    );
     if (!widget.navigationEnabled ||
         widget.onSaveReaderState == null ||
         content.contentType == ContentType.puzzle) {

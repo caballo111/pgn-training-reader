@@ -103,9 +103,7 @@ final class _PuzzleBoardState extends State<PuzzleBoard> {
             children: [
               LayoutBuilder(
                 builder: (context, constraints) => ChessboardMoveArrows(
-                  moves: [
-                    ?(widget.displayLastMoveUci ?? widget.lastMoveUci),
-                  ],
+                  moves: [?(widget.displayLastMoveUci ?? widget.lastMoveUci)],
                   orientation: _orientation(widget.orientation),
                   child: chessground.Chessboard(
                     size: constraints.maxWidth,

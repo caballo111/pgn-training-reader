@@ -151,9 +151,7 @@ void main() {
     expect(next, 1);
   });
 
-  testWidgets('screens without block navigation leave it out', (
-    tester,
-  ) async {
+  testWidgets('screens without block navigation leave it out', (tester) async {
     await tester.pumpWidget(
       _host(
         StudyActionToolbar(

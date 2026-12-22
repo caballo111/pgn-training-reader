@@ -311,7 +311,6 @@ final class _OverflowMenu extends StatelessWidget {
   );
 }
 
-
 final class StudyMenuAction {
   const StudyMenuAction(
     this.label,

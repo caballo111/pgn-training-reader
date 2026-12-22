@@ -6,6 +6,7 @@ import '../../../domain/analysis/analysis_engine.dart';
 import '../../../domain/analysis/exploration_repository.dart';
 import '../../../domain/chess_content/chess_content.dart';
 import '../../../domain/chess_content/content_type.dart';
+import '../../../domain/training/cycle_comparison.dart';
 import '../../../domain/training/puzzle_attempt.dart';
 import '../../../domain/training/training_set_item.dart';
 import '../../../features/game_reader/presentation/game_reader_page.dart';
@@ -290,6 +291,11 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
               requests: _immersive,
               child: Column(
                 children: [
+                  // Always present, so the content below never remounts when
+                  // the comparison first appears.
+                  _LastCycleStrip(
+                    comparison: paused ? null : state.lastCycleComparison,
+                  ),
                   Expanded(
                     child: Stack(
                       children: [
@@ -411,6 +417,7 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
               child: PuzzleSolutionReviewView(
                 key: _reviewKey,
                 presentation: presentation,
+                previousResult: state.lastCycleItem,
                 initialPath: _puzzleControllers[state.attempt?.id]?.reviewPath,
                 onPathChanged: (path) =>
                     _saveReviewPath(state.attempt?.id, path),
@@ -867,5 +874,96 @@ final class _PausedPanel extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// This cycle so far against the previous cycle on the same puzzles.
+final class _LastCycleStrip extends StatelessWidget {
+  const _LastCycleStrip({required this.comparison});
+
+  final CycleSoFarComparison? comparison;
+
+  @override
+  Widget build(BuildContext context) {
+    final comparison = this.comparison;
+    if (comparison == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final accuracy = (comparison.currentAccuracy * 100).round();
+    final change = comparison.accuracyChangePoints;
+    final (changeText, changeColor) = switch (change) {
+      > 0 => ('▲ $change pts vs last cycle', theme.colorScheme.primary),
+      < 0 => ('▼ ${-change} pts vs last cycle', theme.colorScheme.tertiary),
+      _ => ('Same as last cycle', theme.colorScheme.onSurfaceVariant),
+    };
+    final timeText =
+        '${_formatShort(comparison.currentTime)} · '
+        'last ${_formatShort(comparison.previousTime)}';
+    final summary =
+        '$accuracy% solved this cycle, $changeText, '
+        'on ${comparison.comparedCount} puzzles done in both cycles. '
+        'Time $timeText.';
+    return Semantics(
+      container: true,
+      label: 'Progress against last cycle',
+      value: summary,
+      excludeSemantics: true,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        color: theme.colorScheme.surfaceContainerLow,
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('This cycle so far', style: theme.textTheme.labelSmall),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: '$accuracy%  ',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        TextSpan(
+                          text: changeText,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: changeColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  'Same ${comparison.comparedCount} puzzles',
+                  style: theme.textTheme.labelSmall,
+                ),
+                Text(timeText, style: theme.textTheme.labelMedium),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _formatShort(Duration value) {
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    if (value.inHours > 0) {
+      final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+      return '${value.inHours}:$minutes:$seconds';
+    }
+    return '${value.inMinutes}:$seconds';
   }
 }

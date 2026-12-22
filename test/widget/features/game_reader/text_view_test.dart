@@ -445,6 +445,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Book context at'));
     await tester.pumpAndSettle();
+    // The line to here sits above the book moves, so scroll to the move.
+    await tester.ensureVisible(find.text('e5'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('e5'));
     await tester.pumpAndSettle();
 

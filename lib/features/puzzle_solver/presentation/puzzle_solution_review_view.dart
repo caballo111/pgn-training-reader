@@ -7,6 +7,7 @@ import '../../../domain/analysis/analysis_engine.dart';
 import '../../../domain/analysis/exploration_repository.dart';
 import '../../../domain/analysis/exploration_session.dart';
 import '../../analysis/presentation/exploration_workspace.dart';
+import '../../../domain/training/cycle_comparison.dart';
 import '../../../domain/training/puzzle_attempt.dart';
 import '../../../domain/training/puzzle_evaluator.dart';
 import '../../../shared/chessboard/chessboard_adapter.dart';
@@ -41,6 +42,7 @@ final class PuzzleSolutionReviewView extends StatefulWidget {
     this.analysisEngineFactory,
     this.explorationEnabled = true,
     this.persistenceMessage,
+    this.previousResult,
     super.key,
   });
 
@@ -59,6 +61,9 @@ final class PuzzleSolutionReviewView extends StatefulWidget {
   /// Selected authored branch, as child indices from the root.
   /// Null restores the accepted path; an empty path restores the start.
   final List<int>? initialPath;
+
+  /// How this puzzle went in the previous cycle, shown under the result.
+  final PreviousPuzzleResult? previousResult;
   final ValueChanged<List<int>>? onPathChanged;
   final PuzzleSide? initialOrientation;
   final ValueChanged<PuzzleSide>? onOrientationChanged;
@@ -268,10 +273,63 @@ final class PuzzleSolutionReviewViewState
               children: [
                 Text(label, style: Theme.of(context).textTheme.titleMedium),
                 Text(description, style: Theme.of(context).textTheme.bodySmall),
+                if (widget.previousResult case final previous?)
+                  _previousResultLine(context, previous),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Last cycle's result for this puzzle, marked better, worse or the same.
+  Widget _previousResultLine(
+    BuildContext context,
+    PreviousPuzzleResult previous,
+  ) {
+    final theme = Theme.of(context);
+    final solvedNow =
+        widget.presentation.outcome == PuzzleAttemptOutcome.passed;
+    final (mark, color, change) = solvedNow == previous.passed
+        ? ('=', theme.colorScheme.onSurfaceVariant, 'same as')
+        : solvedNow
+        ? ('▲', theme.colorScheme.primary, 'better than')
+        : ('▼', theme.colorScheme.tertiary, 'worse than');
+    final passedText = previous.wrongMoveCount == 0
+        ? 'solved it first try'
+        : 'solved it after ${previous.wrongMoveCount} wrong tries';
+    final what = switch (previous.outcome) {
+      PuzzleAttemptOutcome.passed => passedText,
+      PuzzleAttemptOutcome.assisted => 'solved it with help',
+      PuzzleAttemptOutcome.wrongMove => 'missed it',
+      PuzzleAttemptOutcome.revealed => 'looked at the solution',
+      PuzzleAttemptOutcome.skipped => 'skipped it',
+      PuzzleAttemptOutcome.timedOut => 'ran out of time',
+      PuzzleAttemptOutcome.abandoned => 'left it unfinished',
+    };
+    final seconds = previous.activeDuration.inSeconds;
+    final time =
+        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    final text = 'Last cycle you $what in $time';
+    return Semantics(
+      label: 'Last cycle',
+      value: '$text, $change last cycle',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$mark ',
+                style: TextStyle(color: color, fontWeight: FontWeight.w700),
+              ),
+              TextSpan(text: text),
+            ],
+          ),
+          style: theme.textTheme.bodySmall?.copyWith(color: color),
+        ),
       ),
     );
   }
@@ -714,6 +772,7 @@ final class PuzzleSolutionReviewViewState
     };
     final label = _outcomeLabel(widget.presentation);
     return Semantics(
+      container: true,
       label: 'Puzzle outcome',
       value: label,
       liveRegion: true,

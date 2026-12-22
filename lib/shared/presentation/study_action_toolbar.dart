@@ -41,6 +41,7 @@ final class StudyActionToolbar extends StatelessWidget {
     this.primaryActions = const [],
     this.extraMenuItems = const [],
     this.showBlockNavigation,
+    this.labelNextBlock = false,
     super.key,
   });
 
@@ -65,6 +66,12 @@ final class StudyActionToolbar extends StatelessWidget {
   /// When null, they show only if either callback is set, so screens that
   /// never move between blocks don't show controls that can't work.
   final bool? showBlockNavigation;
+
+  /// Shows Next as a labelled button, for screens where moving on is the main
+  /// action, such as review. Previous then shows only when it can be used.
+  final bool labelNextBlock;
+
+  static const double _labelledNextWidth = 148;
 
   static const double _slotWidth = 72;
   static const double _iconSlot = 48;
@@ -134,11 +141,18 @@ final class StudyActionToolbar extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final showPrevious =
+              navigates && (!labelNextBlock || onPreviousBlock != null);
+          var navigationWidth = 0.0;
+          if (showPrevious) navigationWidth += _iconSlot;
+          if (navigates) {
+            navigationWidth += labelNextBlock ? _labelledNextWidth : _iconSlot;
+          }
           final inline = _labelledSlotsThatFit(
             width: constraints.maxWidth,
             candidates: labelled.length,
             hasSecondary: secondary.isNotEmpty,
-            navigates: navigates,
+            navigationWidth: navigationWidth,
           );
           final overflowItems = <StudyMenuAction>[
             for (final action in labelled.skip(inline))
@@ -156,7 +170,7 @@ final class StudyActionToolbar extends StatelessWidget {
                 for (final action in labelled.take(inline))
                   _LabelledButton(action: action),
                 const Spacer(),
-                if (navigates) ...[
+                if (showPrevious)
                   IconButton(
                     tooltip: 'Previous block',
                     constraints: const BoxConstraints(
@@ -166,6 +180,39 @@ final class StudyActionToolbar extends StatelessWidget {
                     onPressed: onPreviousBlock,
                     icon: const Icon(Icons.skip_previous),
                   ),
+                if (navigates && labelNextBlock)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 4),
+                    child: Tooltip(
+                      message: nextLabel,
+                      excludeFromSemantics: true,
+                      child: FilledButton.tonal(
+                        onPressed: onNextBlock,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          maximumSize: const Size(
+                            _labelledNextWidth - 4,
+                            double.infinity,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                nextLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(_nextIcon, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else if (navigates)
                   IconButton(
                     tooltip: nextLabel,
                     constraints: const BoxConstraints(
@@ -173,13 +220,8 @@ final class StudyActionToolbar extends StatelessWidget {
                       minHeight: _iconSlot,
                     ),
                     onPressed: onNextBlock,
-                    icon: Icon(
-                      nextLabel == 'Back to book'
-                          ? Icons.library_books_outlined
-                          : Icons.skip_next,
-                    ),
+                    icon: Icon(_nextIcon),
                   ),
-                ],
               ],
             ),
           );
@@ -188,11 +230,16 @@ final class StudyActionToolbar extends StatelessWidget {
     );
   }
 
+  IconData get _nextIcon =>
+      nextLabel == 'Back to book'
+      ? Icons.library_books_outlined
+      : Icons.skip_next;
+
   static int _labelledSlotsThatFit({
     required double width,
     required int candidates,
     required bool hasSecondary,
-    required bool navigates,
+    required double navigationWidth,
   }) {
     final cap = candidates < 2 ? candidates : 2;
     for (var slots = cap; slots >= 0; slots--) {
@@ -200,7 +247,7 @@ final class StudyActionToolbar extends StatelessWidget {
       final used =
           8 +
           (needsMenu ? _iconSlot : 0) +
-          (navigates ? 2 * _iconSlot : 0) +
+          navigationWidth +
           slots * _slotWidth;
       if (used <= width) return slots;
     }

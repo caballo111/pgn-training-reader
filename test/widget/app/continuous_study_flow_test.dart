@@ -300,8 +300,14 @@ void main() {
 }
 
 Future<void> _tapMoreAction(WidgetTester tester, String label) async {
-  await tester.tap(find.byTooltip('More board actions'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(label));
+  // Frequent actions sit in the bar; everything else is in the menu.
+  final inline = find.byTooltip(label);
+  if (inline.evaluate().isNotEmpty) {
+    await tester.tap(inline);
+  } else {
+    await tester.tap(find.byTooltip('More board actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label));
+  }
   await tester.pumpAndSettle();
 }

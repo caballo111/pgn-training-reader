@@ -168,6 +168,41 @@ void main() {
     expect(find.byTooltip('Switch to solve mode'), findsOneWidget);
   });
 
+  testWidgets('a labelled Next leaves out an unusable Previous', (
+    tester,
+  ) async {
+    _useSize(tester, const Size(360, 640));
+    var next = 0;
+    await tester.pumpWidget(
+      _host(
+        StudyActionToolbar(
+          labelNextBlock: true,
+          showBlockNavigation: true,
+          nextLabel: 'Next exercise',
+          onNextBlock: () => next++,
+          onAnalyze: () {},
+          primaryActions: [
+            StudyMenuAction(
+              'Try again',
+              Icons.replay,
+              () {},
+              shortLabel: 'Try again',
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Previous block'), findsNothing);
+    expect(find.text('Next exercise'), findsOneWidget);
+    expect(find.byTooltip('Try again'), findsOneWidget);
+    expect(find.byTooltip('Analyze position'), findsOneWidget);
+    await tester.tap(find.byTooltip('Next exercise'));
+    expect(next, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('solving swaps the mode action to the book', (tester) async {
     var read = false;
     await tester.pumpWidget(

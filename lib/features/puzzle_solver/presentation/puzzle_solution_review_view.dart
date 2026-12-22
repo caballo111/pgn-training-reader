@@ -253,45 +253,26 @@ final class PuzzleSolutionReviewViewState
       PuzzleAttemptOutcome.abandoned => 'This attempt was left unfinished.',
       null => 'Continue reviewing the solution.',
     };
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(description),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
+    // One result line: the outcome icon, what happened and what it means.
+    // The move row and the tries list below already let you step through the
+    // solution and your tries, so the line needs no buttons of its own.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          _outcomeIndicator(context),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextButton.icon(
-                  onPressed: _returnToPlayedLine,
-                  icon: const Icon(Icons.menu_book_outlined),
-                  label: const Text('Review solution'),
-                ),
-                if (widget.presentation.rejections.isNotEmpty)
-                  TextButton.icon(
-                    onPressed: _scrollToTries,
-                    icon: const Icon(Icons.history),
-                    label: const Text('Review my tries'),
-                  ),
+                Text(label, style: Theme.of(context).textTheme.titleMedium),
+                Text(description, style: Theme.of(context).textTheme.bodySmall),
               ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
-
-  void _scrollToTries() {
-    final target = _triesKey.currentContext;
-    if (target == null) return;
-    Scrollable.ensureVisible(
-      target,
-      duration: const Duration(milliseconds: 180),
-      alignment: 0.2,
     );
   }
 
@@ -561,7 +542,6 @@ final class PuzzleSolutionReviewViewState
           children: [
             Expanded(
               child: StudyNavigationControls(
-                status: _outcomeIndicator(context),
                 onReturnToPlayedLine: _returnToPlayedLine,
                 canPrevious: _plyIndex >= 0,
                 canNext: _plyIndex + 1 < line.length,
@@ -587,11 +567,19 @@ final class PuzzleSolutionReviewViewState
           nextLabel:
               widget.nextLabel ??
               (widget.isFinalExercise ? 'Finish cycle' : 'Next exercise'),
+          labelNextBlock: true,
           onFlip: _flipBoard,
           onToggleBoardSize: _toggleBoardSize,
           compactBoard: _compactBoard,
-          extraMenuItems: widget.onRetry != null && widget.showRetry
-              ? [StudyMenuAction('Try again', Icons.replay, widget.onRetry!)]
+          primaryActions: widget.onRetry != null && widget.showRetry
+              ? [
+                  StudyMenuAction(
+                    'Try again',
+                    Icons.replay,
+                    widget.onRetry!,
+                    shortLabel: 'Try again',
+                  ),
+                ]
               : const [],
         ),
         details: ListView(
@@ -625,6 +613,10 @@ final class PuzzleSolutionReviewViewState
                   for (final rejection in widget.presentation.rejections)
                     ListTile(
                       key: ValueKey('rejected-try-${rejection.ordinal}'),
+                      leading: Icon(
+                        Icons.close,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                       title: Text(
                         '${_prefixForFen(rejection.fenBefore)}${rejection.san ?? rejection.uci}',
                       ),

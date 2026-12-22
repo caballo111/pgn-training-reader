@@ -218,9 +218,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Solution revealed'), findsOneWidget);
-      expect(find.text('Review solution'), findsOneWidget);
-      await tester.tap(find.text('Review my tries'));
-      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Explore after d4'));
       await tester.tap(find.text('Explore after d4'));
       await tester.pumpAndSettle();

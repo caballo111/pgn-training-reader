@@ -28,7 +28,6 @@ final class CycleCompleteView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final summary = this.summary;
-    final previous = summary?.previous;
     final previousNumber = summary?.previousNumber;
     final title = summary == null
         ? 'Cycle complete'
@@ -61,17 +60,8 @@ final class CycleCompleteView extends StatelessWidget {
               const SizedBox(height: 20),
               if (summary == null)
                 const Text('You completed every item in this cycle.')
-              else ...[
-                _MetricRow(current: summary.current, previous: previous),
-                if (summary.history.length > 1) ...[
-                  const SizedBox(height: 24),
-                  _AccuracyHistory(history: summary.history),
-                ],
-                if (summary.itemChanges case final changes?) ...[
-                  const SizedBox(height: 24),
-                  _ItemChanges(changes: changes),
-                ],
-              ],
+              else
+                CycleSummaryDetails(summary: summary),
             ],
           ),
         ),
@@ -109,6 +99,35 @@ final class CycleCompleteView extends StatelessWidget {
   }
 }
 
+/// A cycle's headline numbers and how they changed since the last one.
+///
+/// Shared by the end-of-cycle screen and the progress report.
+final class CycleSummaryDetails extends StatelessWidget {
+  const CycleSummaryDetails({super.key, required this.summary});
+
+  final CycleCompleteSummary summary;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _MetricRow(
+        current: summary.current,
+        compared: summary.comparedCurrent,
+        previous: summary.previous,
+      ),
+      if (summary.history.length > 1) ...[
+        const SizedBox(height: 24),
+        _AccuracyHistory(history: summary.history),
+      ],
+      if (summary.itemChanges case final changes?) ...[
+        const SizedBox(height: 24),
+        _ItemChanges(changes: changes),
+      ],
+    ],
+  );
+}
+
 enum _Trend { better, same, worse, none }
 
 final class _Metric {
@@ -128,19 +147,34 @@ final class _Metric {
 }
 
 final class _MetricRow extends StatelessWidget {
-  const _MetricRow({required this.current, required this.previous});
+  const _MetricRow({
+    required this.current,
+    required this.compared,
+    required this.previous,
+  });
 
+  /// The numbers shown.
   final ProgressSummary current;
+
+  /// The numbers the change since [previous] is measured from.
+  final ProgressSummary compared;
   final ProgressSummary? previous;
 
   @override
   Widget build(BuildContext context) {
     final previous = this.previous;
-    final accuracy = current.accuracyPercent;
     final metrics = [
-      _accuracyMetric(accuracy, previous?.accuracyPercent),
-      _timeMetric(current.totalActiveTime, previous?.totalActiveTime),
-      _hintMetric(current.hintCount, previous?.hintCount),
+      _accuracyMetric(
+        current.accuracyPercent,
+        compared.accuracyPercent,
+        previous?.accuracyPercent,
+      ),
+      _timeMetric(
+        current.totalActiveTime,
+        compared.totalActiveTime,
+        previous?.totalActiveTime,
+      ),
+      _hintMetric(current.hintCount, compared.hintCount, previous?.hintCount),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,8 +187,12 @@ final class _MetricRow extends StatelessWidget {
     );
   }
 
-  static _Metric _accuracyMetric(double? current, double? previous) {
-    final value = current == null ? '–' : '${current.round()}%';
+  static _Metric _accuracyMetric(
+    double? shown,
+    double? current,
+    double? previous,
+  ) {
+    final value = shown == null ? '–' : '${shown.round()}%';
     if (current == null || previous == null) {
       return _Metric(label: 'Accuracy', value: value);
     }
@@ -180,8 +218,12 @@ final class _MetricRow extends StatelessWidget {
     );
   }
 
-  static _Metric _timeMetric(Duration current, Duration? previous) {
-    final value = formatCycleTime(current);
+  static _Metric _timeMetric(
+    Duration shown,
+    Duration current,
+    Duration? previous,
+  ) {
+    final value = formatCycleTime(shown);
     if (previous == null) return _Metric(label: 'Time', value: value);
     final minutes = (current - previous).inMinutes;
     if (minutes == 0) {
@@ -204,8 +246,8 @@ final class _MetricRow extends StatelessWidget {
     );
   }
 
-  static _Metric _hintMetric(int current, int? previous) {
-    final value = '$current';
+  static _Metric _hintMetric(int shown, int current, int? previous) {
+    final value = '$shown';
     if (previous == null) return _Metric(label: 'Hints', value: value);
     final difference = current - previous;
     if (difference == 0) {

@@ -95,8 +95,10 @@ void main() {
       await _enable(tester);
       await tester.pumpAndSettle();
 
-      expect(find.text('White −0.37 · Black to move'), findsOneWidget);
-      expect(find.text('Depth 11'), findsOneWidget);
+      expect(
+        find.text('White −0.37 · Depth 11 · Black to move'),
+        findsOneWidget,
+      );
       expect(find.textContaining('e7e5'), findsNothing);
       expect(
         tester
@@ -327,11 +329,9 @@ void main() {
 
     expect(
       tester.getSize(find.byKey(const ValueKey('compact-analysis-row'))).height,
-      64,
+      48,
     );
-    expect(find.text('White +0.31'), findsOneWidget);
-    expect(find.text('White to move'), findsOneWidget);
-    expect(find.text('Depth 8'), findsNothing);
+    expect(find.textContaining('White +0.31'), findsOneWidget);
     expect(find.byKey(const ValueKey('view-engine-line')), findsOneWidget);
     expect(find.text('Analyze deeper'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -684,7 +684,7 @@ void main() {
       await _enableWithoutSettling(tester);
       engine.emit(0, _lineResult(const ['e2e4', 'e7e5', 'g1f3']));
       await tester.pump();
-      expect(arrowUpdates.last, isEmpty);
+      expect(arrowUpdates.last, ['e2e4']);
 
       await tester.tap(find.byKey(const ValueKey('view-engine-line')));
       await tester.pumpAndSettle();
@@ -695,15 +695,15 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('engine-controls-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hide suggestions'));
+      await tester.tap(find.text('Hide best-move arrow'));
       await tester.pumpAndSettle();
       expect(arrowUpdates.last, isEmpty);
 
-      await tester.tap(find.byKey(const ValueKey('view-engine-line')));
+      await tester.tap(find.byKey(const ValueKey('engine-controls-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show best-move arrow'));
       await tester.pumpAndSettle();
       expect(arrowUpdates.last, ['e2e4']);
-      await tester.tap(find.text('Close'));
-      await tester.pumpAndSettle();
 
       await tester.pumpWidget(host(const ['e2e4']));
       await tester.pump();

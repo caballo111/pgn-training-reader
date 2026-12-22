@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// Actions supplied by the book that owns a reading surface.
@@ -71,7 +73,15 @@ final class StudyActionToolbar extends StatelessWidget {
   /// action, such as review. Previous then shows only when it can be used.
   final bool labelNextBlock;
 
-  static const double _labelledNextWidth = 148;
+  /// Kept free for a labelled Next when deciding which actions fit.
+  static const double _minLabelledNextWidth = 148;
+  static const double _nextIconSize = 18;
+  static const double _nextIconGap = 4;
+  static const double _nextEndMargin = 4;
+  static const EdgeInsetsDirectional _nextPadding = EdgeInsetsDirectional.only(
+    start: 14,
+    end: 12,
+  );
 
   static const double _slotWidth = 72;
   static const double _iconSlot = 48;
@@ -143,10 +153,12 @@ final class StudyActionToolbar extends StatelessWidget {
         builder: (context, constraints) {
           final showPrevious =
               navigates && (!labelNextBlock || onPreviousBlock != null);
-          var navigationWidth = 0.0;
-          if (showPrevious) navigationWidth += _iconSlot;
+          final previousWidth = showPrevious ? _iconSlot : 0.0;
+          var navigationWidth = previousWidth;
           if (navigates) {
-            navigationWidth += labelNextBlock ? _labelledNextWidth : _iconSlot;
+            navigationWidth += labelNextBlock
+                ? _minLabelledNextWidth
+                : _iconSlot;
           }
           final inline = _labelledSlotsThatFit(
             width: constraints.maxWidth,
@@ -159,6 +171,19 @@ final class StudyActionToolbar extends StatelessWidget {
               StudyMenuAction(action.label, action.menuIcon, action.onPressed),
             ...secondary,
           ];
+          // Next grows into the room the other actions leave, up to the width
+          // of its label. Any label still too long shrinks to fit.
+          final nextWidth = math.min(
+            _labelledNextWidth(context),
+            math.max(
+              _iconSlot,
+              constraints.maxWidth -
+                  8 -
+                  (overflowItems.isEmpty ? 0 : _iconSlot) -
+                  inline * _slotWidth -
+                  previousWidth,
+            ),
+          );
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Row(
@@ -182,7 +207,9 @@ final class StudyActionToolbar extends StatelessWidget {
                   ),
                 if (navigates && labelNextBlock)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 4),
+                    padding: const EdgeInsetsDirectional.only(
+                      end: _nextEndMargin,
+                    ),
                     child: Tooltip(
                       message: nextLabel,
                       excludeFromSemantics: true,
@@ -190,23 +217,23 @@ final class StudyActionToolbar extends StatelessWidget {
                         onPressed: onNextBlock,
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(0, 44),
-                          maximumSize: const Size(
-                            _labelledNextWidth - 4,
+                          maximumSize: Size(
+                            nextWidth - _nextEndMargin,
                             double.infinity,
                           ),
+                          padding: _nextPadding,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Flexible(
-                              child: Text(
-                                nextLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(nextLabel, maxLines: 1),
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Icon(_nextIcon, size: 18),
+                            const SizedBox(width: _nextIconGap),
+                            Icon(_nextIcon, size: _nextIconSize),
                           ],
                         ),
                       ),
@@ -233,6 +260,28 @@ final class StudyActionToolbar extends StatelessWidget {
   IconData get _nextIcon => nextLabel == 'Back to book'
       ? Icons.library_books_outlined
       : Icons.skip_next;
+
+  /// The width the labelled Next needs to show its whole label.
+  double _labelledNextWidth(BuildContext context) {
+    if (!labelNextBlock) return 0;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: nextLabel,
+        style: DefaultTextStyle.of(context).style
+            .merge(Theme.of(context).textTheme.labelLarge),
+      ),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final label = painter.width.ceilToDouble();
+    painter.dispose();
+    return _nextPadding.horizontal +
+        label +
+        _nextIconGap +
+        _nextIconSize +
+        _nextEndMargin;
+  }
 
   static int _labelledSlotsThatFit({
     required double width,

@@ -116,9 +116,9 @@ variation moves pieces automatically.
 
 On activation, show a compact evaluation and one candidate line, labeled
 **Engine suggestion**. More candidate lines and deeper analysis belong in
-secondary controls. Automatic best-move arrows remain off by default; offer
-an explicit **Show suggestion** action. This gives users control over revealing
-the answer while keeping a simple initial interface.
+secondary controls. Turning the engine on is the explicit request to see its
+answer: the best-move arrow and a vertical evaluation bar beside the board
+show for as long as it is on, and the engine menu can hide the arrow.
 
 Keep evaluation perspective fixed to White and explain it accessibly, e.g.
 **+1.2, White favored**. Board flipping does not reverse the sign. Mate values

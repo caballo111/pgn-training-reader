@@ -1,9 +1,11 @@
 import '../../../domain/training/cycle_comparison.dart';
 import '../../../domain/training/lifecycle_status.dart';
+import '../../../domain/training/progress_aggregate.dart';
 import '../../../domain/training/progress_calculator.dart';
+import '../../../domain/training/puzzle_attempt.dart';
 import '../../../domain/training/training_repository.dart';
 
-/// One finished cycle's accuracy, for the accuracy-by-cycle bars.
+/// One cycle's accuracy, for the accuracy-by-cycle bars.
 final class CycleAccuracy {
   const CycleAccuracy({
     required this.number,
@@ -16,17 +18,21 @@ final class CycleAccuracy {
   final bool isCurrent;
 }
 
-/// What the screen at the end of a cycle shows.
+/// How a cycle went, for the end-of-cycle screen and the progress report.
 ///
 /// Headline numbers come from [ProgressCalculator], so they match the
 /// progress report. The comparison is with the last finished cycle before
 /// this one, and item changes use each puzzle's first finished attempt.
+///
+/// A cycle that isn't finished is compared only on the puzzles finished in
+/// both cycles, so having done less doesn't read as being faster.
 final class CycleCompleteSummary {
   const CycleCompleteSummary({
     required this.cycleNumber,
     required this.current,
     this.previousNumber,
     this.previous,
+    this.sharedCurrent,
     this.history = const [],
     this.itemChanges,
   });
@@ -34,11 +40,27 @@ final class CycleCompleteSummary {
   final int cycleNumber;
   final ProgressSummary current;
   final int? previousNumber;
+
+  /// The numbers to compare with: the whole previous cycle, or its share of
+  /// the puzzles in [sharedCurrent] when that is set.
   final ProgressSummary? previous;
 
-  /// Up to the last five finished cycles, ending with this one.
+  /// For an unfinished cycle, its numbers on the puzzles finished in both.
+  final ProgressSummary? sharedCurrent;
+
+  /// What changes are measured from, against [previous].
+  ProgressSummary get comparedCurrent => sharedCurrent ?? current;
+
+  /// Up to five cycles ending with this one; the earlier ones are finished.
   final List<CycleAccuracy> history;
   final ItemChangeCounts? itemChanges;
+
+  /// This cycle alone, for when the previous one isn't comparable.
+  CycleCompleteSummary withoutComparison() => CycleCompleteSummary(
+    cycleNumber: cycleNumber,
+    current: current,
+    history: history,
+  );
 }
 
 const _historyLength = 5;
@@ -71,23 +93,39 @@ Future<CycleCompleteSummary> loadCycleCompleteSummary({
   }
 
   ItemChangeCounts? itemChanges;
+  var previous = previousIndex == null ? null : summaries[previousIndex];
+  ProgressSummary? sharedCurrent;
   if (previousIndex != null) {
-    itemChanges = compareItems(
-      currentFirstAttempts: firstFinishedAttempts(
-        await repository.listAttempts(cycleId),
-      ),
-      previousFirstAttempts: firstFinishedAttempts(
-        await repository.listAttempts(cycles[previousIndex].id),
-      ),
+    final currentFirst = firstFinishedAttempts(
+      await repository.listAttempts(cycleId),
     );
+    final previousFirst = firstFinishedAttempts(
+      await repository.listAttempts(cycles[previousIndex].id),
+    );
+    itemChanges = compareItems(
+      currentFirstAttempts: currentFirst,
+      previousFirstAttempts: previousFirst,
+    );
+    if (cycles[index].status != CycleStatus.completed) {
+      final shared = currentFirst.keys.where(previousFirst.containsKey);
+      if (shared.isEmpty) {
+        previous = null;
+      } else {
+        sharedCurrent = _summarize([
+          for (final id in shared) currentFirst[id]!,
+        ]);
+        previous = _summarize([for (final id in shared) previousFirst[id]!]);
+      }
+    }
   }
 
   final historyIndexes = summaries.keys.toList()..sort();
   return CycleCompleteSummary(
     cycleNumber: index + 1,
     current: current,
-    previousNumber: previousIndex == null ? null : previousIndex + 1,
-    previous: previousIndex == null ? null : summaries[previousIndex],
+    previousNumber: previous == null ? null : previousIndex! + 1,
+    previous: previous,
+    sharedCurrent: sharedCurrent,
     history: [
       for (final i in historyIndexes)
         CycleAccuracy(
@@ -97,5 +135,24 @@ Future<CycleCompleteSummary> loadCycleCompleteSummary({
         ),
     ],
     itemChanges: itemChanges,
+  );
+}
+
+ProgressSummary _summarize(List<PuzzleAttempt> attempts) {
+  int count(PuzzleAttemptOutcome outcome) =>
+      attempts.where((attempt) => attempt.outcome == outcome).length;
+  return ProgressCalculator.calculate(
+    ProgressAggregate(
+      passedCount: count(PuzzleAttemptOutcome.passed),
+      assistedCount: count(PuzzleAttemptOutcome.assisted),
+      wrongMoveOutcomeCount: count(PuzzleAttemptOutcome.wrongMove),
+      revealedCount: count(PuzzleAttemptOutcome.revealed),
+      skippedCount: count(PuzzleAttemptOutcome.skipped),
+      timedOutCount: count(PuzzleAttemptOutcome.timedOut),
+      abandonedCount: count(PuzzleAttemptOutcome.abandoned),
+      wrongMoveCount: attempts.fold(0, (sum, a) => sum + a.wrongMoveCount),
+      hintCount: attempts.fold(0, (sum, a) => sum + a.hintCount),
+      attemptActiveDurations: [for (final a in attempts) a.activeDuration],
+    ),
   );
 }

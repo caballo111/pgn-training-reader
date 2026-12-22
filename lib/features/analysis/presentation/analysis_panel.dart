@@ -12,12 +12,17 @@ import '../../../domain/training/puzzle_evaluator.dart';
 import '../../../shared/chessboard/move_arrows.dart';
 import '../../../shared/presentation/study_board_frame.dart';
 import '../application/analysis_controller.dart';
+import 'evaluation_bar.dart';
 
 export '../../../domain/analysis/analysis_engine.dart'
     show AnalysisEngineFactory;
 
 /// Whether the engine is on, and whether it can be switched right now.
 typedef EngineToggleState = ({bool on, bool enabled});
+
+/// Whether the engine is running, and its score for the current position.
+/// The score is null until the engine has one.
+typedef EngineScoreState = ({bool running, EngineScore? score});
 
 /// Optional, local engine assistance for one visible chess position.
 ///
@@ -33,6 +38,7 @@ final class AnalysisPanel extends StatefulWidget {
     this.enabled = true,
     this.compact = false,
     this.engineToggle,
+    this.engineScore,
     super.key,
   });
 
@@ -53,7 +59,8 @@ final class AnalysisPanel extends StatefulWidget {
   /// Publishes legal engine candidates for the panel's current position.
   ///
   /// The current engine API returns one principal variation, so this callback
-  /// contains at most its first legal move. Results are cleared when they are
+  /// contains at most its first legal move. It is published as soon as the
+  /// engine has one, until the learner hides it. Results are cleared when they are
   /// hidden, stale, disabled, or the owning route prepares to leave.
   final ValueChanged<List<String>>? onSuggestionArrowsChanged;
 
@@ -67,6 +74,10 @@ final class AnalysisPanel extends StatefulWidget {
   /// leaves its own switch out and keeps this in step with the engine.
   final ValueNotifier<EngineToggleState>? engineToggle;
 
+  /// When given, kept in step with the engine's score, so the owner can show
+  /// it beside the board.
+  final ValueNotifier<EngineScoreState>? engineScore;
+
   @override
   AnalysisPanelState createState() => AnalysisPanelState();
 }
@@ -77,6 +88,9 @@ final class AnalysisPanelState extends State<AnalysisPanel>
   AnalysisController? _controller;
   bool _engineRequested = false;
   bool _showSuggestion = false;
+
+  /// Whether the learner hid the best-move arrow since turning the engine on.
+  bool _arrowHidden = false;
   bool _linePreviewOpen = false;
   NavigatorState? _linePreviewNavigator;
   ModalRoute<dynamic>? _linePreviewRoute;
@@ -114,6 +128,31 @@ final class AnalysisPanelState extends State<AnalysisPanel>
     if (toggle.value == next) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) toggle.value = next;
+    });
+  }
+
+  void _publishEngineScore() {
+    final notifier = widget.engineScore;
+    if (notifier == null) return;
+    final result = _result;
+    final running =
+        _engineRequested &&
+        _hasPosition &&
+        !_leaveRequested &&
+        _status != AnalysisStatus.unavailable;
+    final next = (
+      running: running,
+      score: !running || result == null
+          ? null
+          : EngineScore(
+              centipawns: result.centipawns,
+              mate: result.mate,
+              whiteToMove: _sideToMove == chess.Side.white,
+            ),
+    );
+    if (notifier.value == next) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) notifier.value = next;
     });
   }
 
@@ -298,7 +337,7 @@ final class AnalysisPanelState extends State<AnalysisPanel>
 
   List<String> _suggestionArrowMoves() {
     if (!_engineRequested ||
-        !_showSuggestion ||
+        _arrowHidden ||
         !widget.enabled ||
         !_appActive ||
         _preparingToLeave ||
@@ -334,6 +373,7 @@ final class AnalysisPanelState extends State<AnalysisPanel>
 
     _invalidateEngineIntent();
     _engineRequested = true;
+    _arrowHidden = false;
     _localMessage = null;
     if (mounted) setState(() {});
     final factory = widget.engineFactory;
@@ -444,6 +484,7 @@ final class AnalysisPanelState extends State<AnalysisPanel>
     if (_preparingToLeave || line.isEmpty) return;
     setState(() {
       _showSuggestion = true;
+      _arrowHidden = false;
       _selectedLinePly = initialPly.clamp(0, line.length).toInt();
     });
     _scheduleSuggestionArrows();
@@ -489,9 +530,15 @@ final class AnalysisPanelState extends State<AnalysisPanel>
     );
   }
 
+  void _showArrow() {
+    setState(() => _arrowHidden = false);
+    _scheduleSuggestionArrows(force: true);
+  }
+
   void _hideSuggestions() {
     setState(() {
       _showSuggestion = false;
+      _arrowHidden = true;
       _selectedLinePly = 0;
     });
     _scheduleSuggestionArrows(force: true);
@@ -575,6 +622,7 @@ final class AnalysisPanelState extends State<AnalysisPanel>
   Widget build(BuildContext context) {
     final canToggle = _canEnable && _appActive && !_preparingToLeave;
     _publishEngineToggle(canToggle);
+    _publishEngineScore();
     if (!_hasPosition) return const SizedBox.shrink();
     final result = _result;
     final candidateLine = result == null
@@ -713,57 +761,56 @@ final class AnalysisPanelState extends State<AnalysisPanel>
         _message == null) {
       return const SizedBox.shrink();
     }
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    final side = _sideToMove;
-    final sideName = side == chess.Side.white ? 'White' : 'Black';
+    final sideName = _sideToMove == chess.Side.white ? 'White' : 'Black';
     final score = result == null
         ? _statusText
-        : '${result.mate == null ? 'White ' : ''}'
-              '${_formatEvaluation(result)} · $sideName to move';
+        : '${result.mate == null ? 'White ' : ''}${_formatEvaluation(result)}'
+              ' · Depth ${result.depth} · $sideName to move';
     final items = _compactMenuItems(controller);
+    // One line of text. The switch needs a full-height row; without it the
+    // row only has to fit the text.
+    final rowHeight = math.max(
+      ownerToggles ? _slimRowHeight : 48.0,
+      MediaQuery.textScalerOf(context).scale(20),
+    );
+    final scoreText = Expanded(
+      child: _compactScore(score: score, result: result),
+    );
+    final buttons = [
+      if (lineUnavailable)
+        const Tooltip(
+          message: 'Engine line unavailable.',
+          child: Icon(Icons.info_outline),
+        )
+      else if (hasSuggestion)
+        _viewLineButton(line),
+      if (items.isNotEmpty) _compactControlsMenu(items, controller),
+    ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 240;
-        final largeText = scale > 1.5;
-        final topRowHeight = largeText ? 64.0 : 48.0;
+        final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.5;
         return SizedBox(
           key: const ValueKey<String>('compact-analysis-row'),
-          height: narrow ? topRowHeight + 48 : topRowHeight,
+          height: narrow ? rowHeight * 2 : rowHeight,
           child: narrow
               ? Column(
                   children: [
                     SizedBox(
-                      height: topRowHeight,
+                      height: rowHeight,
                       child: Row(
                         children: [
                           if (!ownerToggles) _compactEngineSwitch(canToggle),
-                          Expanded(
-                            child: _compactScore(
-                              score: score,
-                              result: result,
-                              sideName: sideName,
-                              largeText: largeText,
-                            ),
-                          ),
+                          scoreText,
                         ],
                       ),
                     ),
                     SizedBox(
-                      height: 48,
+                      height: rowHeight,
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          if (lineUnavailable)
-                            const Tooltip(
-                              message: 'Engine line unavailable.',
-                              child: Icon(Icons.info_outline),
-                            )
-                          else if (hasSuggestion)
-                            _viewLineButton(line),
-                          if (items.isNotEmpty)
-                            _compactControlsMenu(items, controller),
-                        ],
+                        children: buttons,
                       ),
                     ),
                   ],
@@ -781,29 +828,24 @@ final class AnalysisPanelState extends State<AnalysisPanel>
                         ),
                       ),
                     if (!ownerToggles) _compactEngineSwitch(canToggle),
-                    Expanded(
-                      child: _compactScore(
-                        score: score,
-                        result: result,
-                        sideName: sideName,
-                        largeText: largeText,
-                      ),
-                    ),
-                    if (lineUnavailable)
-                      const Tooltip(
-                        message: 'Engine line unavailable.',
-                        child: Icon(Icons.info_outline),
-                      )
-                    else if (hasSuggestion)
-                      _viewLineButton(line),
-                    if (items.isNotEmpty)
-                      _compactControlsMenu(items, controller),
+                    scoreText,
+                    ...buttons,
                   ],
                 ),
         );
       },
     );
   }
+
+  static const double _slimRowHeight = 36;
+
+  /// Full-width targets that don't make the slim row taller.
+  static final ButtonStyle _slimButtonStyle = IconButton.styleFrom(
+    minimumSize: const Size(48, _slimRowHeight),
+    padding: EdgeInsets.zero,
+    iconSize: 20,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
 
   Widget _compactEngineSwitch(bool canToggle) => Tooltip(
     message: 'Local engine analysis',
@@ -822,53 +864,25 @@ final class AnalysisPanelState extends State<AnalysisPanel>
   Widget _compactScore({
     required String score,
     required AnalysisResult? result,
-    required String sideName,
-    required bool largeText,
   }) => Tooltip(
     message: result == null
         ? (_message ?? score)
-        : '$score. Depth ${result.depth}. Evaluation is from White’s perspective.',
-    child: result == null
-        ? Text(
-            score,
-            key: const ValueKey<String>('analysis-status'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          )
-        : Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                largeText
-                    ? '${result.mate == null ? 'White ' : ''}${_formatEvaluation(result)}'
-                    : score,
-                key: const ValueKey<String>('analysis-evaluation'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-                semanticsLabel:
-                    'Evaluation from White’s perspective; $sideName to move',
-              ),
-              Text(
-                largeText ? '$sideName to move' : 'Depth ${result.depth}',
-                key: largeText
-                    ? null
-                    : const ValueKey<String>('analysis-depth'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: largeText
-                    ? Theme.of(context).textTheme.bodySmall
-                    : Theme.of(context).textTheme.labelSmall,
-              ),
-            ],
-          ),
+        : '$score. Evaluation is from White’s perspective.',
+    child: Text(
+      score,
+      key: ValueKey<String>(
+        result == null ? 'analysis-status' : 'analysis-evaluation',
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodySmall,
+    ),
   );
 
   Widget _viewLineButton(List<_EngineLinePly> line) => IconButton(
     key: const ValueKey<String>('view-engine-line'),
     tooltip: 'View engine line',
+    style: widget.engineToggle == null ? null : _slimButtonStyle,
     onPressed: _preparingToLeave ? null : () => _openLinePreview(line),
     icon: Icon(_showSuggestion ? Icons.visibility : Icons.visibility_outlined),
   );
@@ -879,6 +893,8 @@ final class AnalysisPanelState extends State<AnalysisPanel>
   ) => PopupMenuButton<String>(
     key: const ValueKey<String>('engine-controls-menu'),
     tooltip: 'Engine controls',
+    padding: EdgeInsets.zero,
+    style: widget.engineToggle == null ? null : _slimButtonStyle,
     icon: const Icon(Icons.more_vert),
     onSelected: (action) {
       switch (action) {
@@ -896,6 +912,9 @@ final class AnalysisPanelState extends State<AnalysisPanel>
           break;
         case 'hide':
           _hideSuggestions();
+          break;
+        case 'show':
+          _showArrow();
           break;
       }
     },
@@ -929,9 +948,17 @@ final class AnalysisPanelState extends State<AnalysisPanel>
         const PopupMenuItem(value: 'retry', child: Text('Retry engine')),
       );
     }
-    if (_showSuggestion) {
+    if (_engineRequested && _status != AnalysisStatus.unavailable) {
       entries.add(
-        const PopupMenuItem(value: 'hide', child: Text('Hide suggestions')),
+        _arrowHidden
+            ? const PopupMenuItem(
+                value: 'show',
+                child: Text('Show best-move arrow'),
+              )
+            : const PopupMenuItem(
+                value: 'hide',
+                child: Text('Hide best-move arrow'),
+              ),
       );
     }
     return entries;
@@ -1330,7 +1357,7 @@ final class _EngineLinePreviewSheetState
 String _formatEvaluation(AnalysisResult result) {
   final mate = result.mate;
   if (mate != null) {
-    if (mate == 0) return 'Mate now for White';
+    if (mate == 0) return 'Checkmate';
     return mate > 0 ? 'Mate in $mate for White' : 'Mate in ${-mate} for Black';
   }
   final centipawns = result.centipawns;

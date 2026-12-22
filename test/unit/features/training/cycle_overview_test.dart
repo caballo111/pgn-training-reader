@@ -147,6 +147,67 @@ void main() {
       expect(summary.itemChanges, isNull);
       expect(summary.history, hasLength(1));
     });
+
+    test('compares an unfinished cycle on the puzzles in both', () async {
+      final repository = _Repository(
+        cycles: [
+          _cycle('c1', CycleStatus.completed),
+          _cycle('c2', CycleStatus.active),
+        ],
+        attempts: {
+          'c1': [
+            _attempt('c1', 'a', passed: false),
+            _attempt('c1', 'b', passed: true),
+            _attempt('c1', 'c', passed: true),
+          ],
+          'c2': [_attempt('c2', 'a', passed: true)],
+        },
+        aggregates: {
+          'c1': _aggregate(passed: 2, failed: 1),
+          'c2': _aggregate(passed: 1, failed: 0),
+        },
+      );
+
+      final summary = await loadCycleCompleteSummary(
+        repository: repository,
+        trainingSetId: 'set',
+        cycleId: 'c2',
+      );
+
+      expect(summary.previousNumber, 1);
+      expect(summary.sharedCurrent!.attemptedCount, 1);
+      expect(summary.previous!.attemptedCount, 1);
+      expect(summary.previous!.accuracyPercent, 0);
+      expect(
+        summary.previous!.totalActiveTime,
+        summary.sharedCurrent!.totalActiveTime,
+      );
+      // The history still shows the whole earlier cycle.
+      expect(summary.history.first.accuracyPercent!.round(), 67);
+    });
+
+    test('has no comparison before a puzzle is finished in both', () async {
+      final repository = _Repository(
+        cycles: [
+          _cycle('c1', CycleStatus.completed),
+          _cycle('c2', CycleStatus.active),
+        ],
+        attempts: {
+          'c1': [_attempt('c1', 'a', passed: true)],
+        },
+        aggregates: {'c1': _aggregate(passed: 1, failed: 0)},
+      );
+
+      final summary = await loadCycleCompleteSummary(
+        repository: repository,
+        trainingSetId: 'set',
+        cycleId: 'c2',
+      );
+
+      expect(summary.previousNumber, isNull);
+      expect(summary.previous, isNull);
+      expect(summary.itemChanges, isNull);
+    });
   });
 
   group('training set overview', () {

@@ -6,12 +6,24 @@ import '../../../domain/analysis/exploration_session.dart';
 /// The authored moves that lead to an exploration's origin, as one
 /// wrapping line of numbered moves, the way a game score reads.
 ///
-/// The last move is the position the analysis starts from, so it is marked.
-/// Shows nothing when the origin is the block's starting position.
+/// The move that led to the position on the board is marked, and tapping a
+/// move goes to the position after it. "Start" goes to the position before
+/// the first move. Shows nothing when the origin is the starting position.
 final class BookLineTable extends StatelessWidget {
-  const BookLineTable({required this.origin, super.key});
+  const BookLineTable({
+    required this.origin,
+    this.currentPly,
+    this.onSelectPly,
+    super.key,
+  });
 
   final ExplorationOrigin origin;
+
+  /// Moves played at the marked position. Defaults to the whole line.
+  final int? currentPly;
+
+  /// Called with the number of moves played at the chosen position.
+  final ValueChanged<int>? onSelectPly;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +33,11 @@ final class BookLineTable extends StatelessWidget {
     final numberStyle = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final tokens = <Widget>[];
+    final marked = currentPly ?? moves.length;
+    final tokens = <Widget>[
+      if (onSelectPly != null)
+        _token(theme, text: 'Start', ply: 0, current: marked == 0),
+    ];
     for (var i = 0; i < moves.length; i++) {
       final move = moves[i];
       if (move.white || i == 0) {
@@ -35,25 +51,13 @@ final class BookLineTable extends StatelessWidget {
           ),
         );
       }
-      final current = i == moves.length - 1;
       tokens.add(
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          decoration: current
-              ? BoxDecoration(
-                  color: theme.colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(6),
-                )
-              : null,
-          child: Text(
-            move.san,
-            style: current
-                ? theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSecondaryContainer,
-                    fontWeight: FontWeight.w600,
-                  )
-                : theme.textTheme.bodyMedium,
-          ),
+        _token(
+          theme,
+          text: move.san,
+          spoken: move.label,
+          ply: i + 1,
+          current: marked == i + 1,
         ),
       );
     }
@@ -62,7 +66,8 @@ final class BookLineTable extends StatelessWidget {
       container: true,
       label: 'Line to this position',
       value: moves.map((move) => move.label).join(', '),
-      excludeSemantics: true,
+      explicitChildNodes: onSelectPly != null,
+      excludeSemantics: onSelectPly == null,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Wrap(
@@ -70,6 +75,48 @@ final class BookLineTable extends StatelessWidget {
           runSpacing: 4,
           children: tokens,
         ),
+      ),
+    );
+  }
+
+  Widget _token(
+    ThemeData theme, {
+    required String text,
+    required int ply,
+    required bool current,
+    String? spoken,
+  }) {
+    final select = onSelectPly;
+    final token = Container(
+      padding: select == null
+          ? const EdgeInsets.symmetric(horizontal: 4, vertical: 2)
+          : const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      decoration: current
+          ? BoxDecoration(
+              color: theme.colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(6),
+            )
+          : null,
+      child: Text(
+        text,
+        semanticsLabel: spoken,
+        style: current
+            ? theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSecondaryContainer,
+                fontWeight: FontWeight.w600,
+              )
+            : theme.textTheme.bodyMedium,
+      ),
+    );
+    if (select == null) return token;
+    return Semantics(
+      button: true,
+      selected: current,
+      child: InkWell(
+        key: ValueKey<String>('book-line-ply-$ply'),
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => select(ply),
+        child: token,
       ),
     );
   }

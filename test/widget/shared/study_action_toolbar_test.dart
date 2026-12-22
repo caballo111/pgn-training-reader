@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pgntrainingreader/shared/presentation/study_action_toolbar.dart';
 
@@ -202,6 +203,48 @@ void main() {
     expect(next, 1);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (width, scale) in [(390.0, 1.0), (360.0, 1.3), (320.0, 1.5)]) {
+    testWidgets('Next shows its whole label at ${width}px, text x$scale', (
+      tester,
+    ) async {
+      _useSize(tester, Size(width, 640));
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(12),
+              child: StudyActionToolbar(
+                labelNextBlock: true,
+                showBlockNavigation: true,
+                nextLabel: 'Next exercise',
+                onNextBlock: () {},
+                onReset: () {},
+                onAnalyze: () {},
+                onFlip: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = find.text('Next exercise');
+      expect(
+        tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+        isFalse,
+      );
+      final button = tester.getRect(find.byType(FilledButton));
+      final text = tester.getRect(label);
+      expect(text.left, greaterThanOrEqualTo(button.left));
+      expect(text.right, lessThan(button.right));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('solving swaps the mode action to the book', (tester) async {
     var read = false;

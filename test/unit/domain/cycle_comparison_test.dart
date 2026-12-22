@@ -96,4 +96,39 @@ void main() {
     expect(result.activeDuration, const Duration(seconds: 42));
     expect(previousPuzzleResult('block-z', previous), isNull);
   });
+
+  test('counts puzzles that went better, the same or worse', () {
+    final current = firstFinishedAttempts([
+      _finished('c1', 'block-a', passed: true),
+      _finished('c2', 'block-b', passed: false),
+      _finished('c3', 'block-c', passed: true),
+      _finished('c4', 'block-d', passed: true),
+    ]);
+    final previous = firstFinishedAttempts([
+      _finished('p1', 'block-a', passed: false),
+      _finished('p2', 'block-b', passed: true),
+      _finished('p3', 'block-c', passed: true),
+    ]);
+
+    final changes = compareItems(
+      currentFirstAttempts: current,
+      previousFirstAttempts: previous,
+    )!;
+
+    expect(changes.better, 1);
+    expect(changes.worse, 1);
+    expect(changes.same, 1);
+  });
+
+  test('has no item changes when nothing was finished in both', () {
+    expect(
+      compareItems(
+        currentFirstAttempts: firstFinishedAttempts([
+          _finished('c1', 'block-a', passed: true),
+        ]),
+        previousFirstAttempts: const {},
+      ),
+      isNull,
+    );
+  });
 }

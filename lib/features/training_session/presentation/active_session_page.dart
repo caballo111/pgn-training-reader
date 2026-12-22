@@ -15,7 +15,11 @@ import '../../../features/puzzle_solver/application/puzzle_solver_controller.dar
 import '../../../features/puzzle_solver/presentation/puzzle_solving_view.dart';
 import '../../../domain/training/puzzle_evaluator.dart';
 import '../../../features/puzzle_solver/presentation/puzzle_solution_review_view.dart';
+import '../../progress_reports/application/progress_report_controller.dart';
+import '../../progress_reports/presentation/progress_report_page.dart';
 import '../application/active_session_controller.dart';
+import '../application/cycle_summary.dart';
+import 'cycle_complete_view.dart';
 import '../../../shared/presentation/study_immersive_scope.dart';
 import '../../../shared/presentation/study_mode.dart';
 
@@ -27,9 +31,14 @@ final class ActiveSessionPage extends StatefulWidget {
     this.explorationRepository,
     this.analysisEngineFactory,
     this.explorationScopeIdResolver,
+    this.onStartNextCycle,
   });
 
   final ActiveSessionController controller;
+
+  /// Called when the person asks for the next cycle at the end of this one,
+  /// just before the page closes. Without it the end screen offers no start.
+  final VoidCallback? onStartNextCycle;
   final ExplorationRepository? explorationRepository;
   final AnalysisEngineFactory? analysisEngineFactory;
   final Future<String?> Function(TrainingSetItem item)?
@@ -55,10 +64,12 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
   /// Full-screen requests from analysis; while any is open the app bar hides.
   /// Not disposed: a request leaving with the page may still count down once.
   final ValueNotifier<int> _immersive = ValueNotifier<int>(0);
+  Future<CycleCompleteSummary?>? _cycleSummary;
 
   @override
   void initState() {
     super.initState();
+    _immersive.addListener(_syncClockHold);
     unawaited(widget.controller.start());
     _ticker = Timer.periodic(
       const Duration(seconds: 1),
@@ -68,11 +79,21 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
 
   @override
   void dispose() {
+    _immersive.removeListener(_syncClockHold);
     _ticker?.cancel();
     for (final controller in _puzzleControllers.values) {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  /// Analysis isn't timed: hold the clock while it's open.
+  void _syncClockHold() {
+    if (_immersive.value > 0) {
+      widget.controller.holdClock();
+    } else {
+      widget.controller.releaseClock();
+    }
   }
 
   @override
@@ -123,10 +144,38 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
             );
           }
           if (state.status == ActiveSessionStatus.completed) {
+            final set = widget.controller.trainingSet;
+            final cycleId = state.cycle?.id;
+            _cycleSummary ??= cycleId == null
+                ? Future<CycleCompleteSummary?>.value()
+                : _loadCycleSummary(set.id, cycleId);
+            final onStartNextCycle = widget.onStartNextCycle;
             return Scaffold(
-              appBar: AppBar(title: const Text('Cycle complete')),
-              body: const Center(
-                child: Text('You completed every item in this cycle.'),
+              appBar: AppBar(
+                leading: IconButton(
+                  tooltip: 'Close',
+                  onPressed: _handleBack,
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+              body: FutureBuilder<CycleCompleteSummary?>(
+                future: _cycleSummary,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  return CycleCompleteView(
+                    setName: set.name,
+                    itemCount: set.items.length,
+                    summary: snapshot.data,
+                    onStartNextCycle: onStartNextCycle == null
+                        ? null
+                        : () => unawaited(
+                            _closeAndPop(beforePop: onStartNextCycle),
+                          ),
+                    onViewReport: _openReport,
+                  );
+                },
               ),
             );
           }
@@ -294,7 +343,9 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
                   // Always present, so the content below never remounts when
                   // the comparison first appears.
                   _LastCycleStrip(
-                    comparison: paused ? null : state.lastCycleComparison,
+                    comparison: paused || _immersive.value > 0
+                        ? null
+                        : state.lastCycleComparison,
                   ),
                   Expanded(
                     child: Stack(
@@ -553,7 +604,39 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
     }
   }
 
-  Future<void> _closeAndPop() async {
+  Future<CycleCompleteSummary?> _loadCycleSummary(
+    String trainingSetId,
+    String cycleId,
+  ) async {
+    try {
+      return await loadCycleCompleteSummary(
+        repository: widget.controller.repository,
+        trainingSetId: trainingSetId,
+        cycleId: cycleId,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _openReport() async {
+    final set = widget.controller.trainingSet;
+    final controller = ProgressReportController(
+      trainingSetId: set.id,
+      repository: widget.controller.repository,
+    );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ProgressReportPage(
+          controller: controller,
+          trainingSetName: set.name,
+        ),
+      ),
+    );
+    controller.dispose();
+  }
+
+  Future<void> _closeAndPop({VoidCallback? beforePop}) async {
     if (_leaving) return;
     _leaving = true;
     setState(() {});
@@ -581,6 +664,7 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
       setState(() {});
       return;
     }
+    beforePop?.call();
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) Navigator.of(context).maybePop();

@@ -185,10 +185,10 @@ class StudyLayout extends StatelessWidget {
                           104.0 * MediaQuery.textScalerOf(context).scale(1),
                           mainConstraints.maxHeight * .24,
                         );
+                  // Analysis gets the same reservation, so its board fills
+                  // the width on a phone and the move list scrolls below.
                   final detailReserve = math.min(
-                    tools == null
-                        ? 148.0
-                        : math.max(148.0, mainConstraints.maxHeight * .36),
+                    148.0,
                     mainConstraints.maxHeight,
                   );
                   final boardSize =

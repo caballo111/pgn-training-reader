@@ -120,3 +120,46 @@ CycleSoFarComparison? compareCycleSoFar({
 
 DateTime _finishedAt(PuzzleAttempt attempt) =>
     attempt.completedAt ?? attempt.startedAt;
+
+/// How the puzzles finished in both cycles changed, by first finished attempt.
+final class ItemChangeCounts {
+  const ItemChangeCounts({
+    required this.better,
+    required this.same,
+    required this.worse,
+  });
+
+  /// Missed last cycle, solved this cycle.
+  final int better;
+  final int same;
+
+  /// Solved last cycle, missed this cycle.
+  final int worse;
+}
+
+/// Counts puzzles that went better, the same or worse than last cycle.
+///
+/// Returns null when no puzzle was finished in both cycles.
+ItemChangeCounts? compareItems({
+  required Map<String, PuzzleAttempt> currentFirstAttempts,
+  required Map<String, PuzzleAttempt> previousFirstAttempts,
+}) {
+  var better = 0;
+  var same = 0;
+  var worse = 0;
+  for (final entry in currentFirstAttempts.entries) {
+    final previous = previousFirstAttempts[entry.key];
+    if (previous == null) continue;
+    final passedNow = entry.value.outcome == PuzzleAttemptOutcome.passed;
+    final passedBefore = previous.outcome == PuzzleAttemptOutcome.passed;
+    if (passedNow && !passedBefore) {
+      better++;
+    } else if (!passedNow && passedBefore) {
+      worse++;
+    } else {
+      same++;
+    }
+  }
+  if (better + same + worse == 0) return null;
+  return ItemChangeCounts(better: better, same: same, worse: worse);
+}

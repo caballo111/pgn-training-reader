@@ -81,6 +81,9 @@ final class ActiveSessionController extends ChangeNotifier
   TrainingSet trainingSet;
   final PuzzleCompletionPolicy completionPolicy;
   PuzzleCompletionPolicy _effectivePolicy = PuzzleCompletionPolicy.allMoves;
+
+  /// The policy this cycle is scored with, once the session has started.
+  PuzzleCompletionPolicy get effectivePolicy => _effectivePolicy;
   final TrainingSessionService sessionService;
   final TrainingRepository repository;
   final ChessContentRepository contentRepository;
@@ -398,6 +401,37 @@ final class ActiveSessionController extends ChangeNotifier
     });
   }
 
+  bool _clockHeld = false;
+
+  /// Stops the clock while the person analyses, without pausing the session.
+  ///
+  /// Analysis is study, not solving, so its time isn't counted, and leaving
+  /// the app meanwhile doesn't pause the session. A puzzle attempt that is
+  /// still running keeps its own time.
+  void holdClock() {
+    if (_clockHeld) return;
+    _clockHeld = true;
+    final started = _nonPuzzleStartedMonotonic;
+    if (started == null) return;
+    final elapsed = clock.monotonicElapsed - started;
+    _sessionAccumulated += elapsed;
+    _cycleBaseTime += elapsed;
+    _localNonPuzzleCycleTime += elapsed;
+    _nonPuzzleStartedMonotonic = null;
+  }
+
+  /// Starts the clock again when analysis closes.
+  void releaseClock() {
+    if (!_clockHeld) return;
+    _clockHeld = false;
+    final item = _state.activeItem;
+    if (_state.status == ActiveSessionStatus.active &&
+        item != null &&
+        item.contentType != ContentType.puzzle) {
+      _nonPuzzleStartedMonotonic ??= clock.monotonicElapsed;
+    }
+  }
+
   void refreshClock() {
     if (_state.status != ActiveSessionStatus.active) return;
     _publish(
@@ -419,6 +453,9 @@ final class ActiveSessionController extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Analysis holds the clock; with no attempt running there is nothing
+    // to pause, and pausing would cover the analysis on return.
+    if (_clockHeld && _attemptStartedMonotonic == null) return;
     if (state != AppLifecycleState.resumed &&
         _state.status == ActiveSessionStatus.active) {
       unawaited(
@@ -521,7 +558,7 @@ final class ActiveSessionController extends ChangeNotifier
       }
     } else {
       _attemptStartedMonotonic = null;
-      _nonPuzzleStartedMonotonic ??= clock.monotonicElapsed;
+      if (!_clockHeld) _nonPuzzleStartedMonotonic ??= clock.monotonicElapsed;
     }
     if (snapshots is CycleSnapshotRepository && attempt != null) {
       await (snapshots as CycleSnapshotRepository).setCycleCursor(

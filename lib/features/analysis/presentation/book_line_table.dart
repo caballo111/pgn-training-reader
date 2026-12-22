@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../../domain/analysis/exploration_session.dart';
 
-/// The authored moves that lead to an exploration's origin, as a numbered
-/// table: move number, then White's and Black's move.
+/// The authored moves that lead to an exploration's origin, as one
+/// wrapping line of numbered moves, the way a game score reads.
 ///
 /// The last move is the position the analysis starts from, so it is marked.
 /// Shows nothing when the origin is the block's starting position.
@@ -18,36 +18,42 @@ final class BookLineTable extends StatelessWidget {
     final moves = bookLineMoves(origin);
     if (moves.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
-    final rows = <_BookRow>[];
-    for (final move in moves) {
-      if (move.white || rows.isEmpty) {
-        rows.add(_BookRow(move.number));
+    final numberStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final tokens = <Widget>[];
+    for (var i = 0; i < moves.length; i++) {
+      final move = moves[i];
+      if (move.white || i == 0) {
+        tokens.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              '${move.number}${move.white ? '.' : '...'}',
+              style: numberStyle,
+            ),
+          ),
+        );
       }
-      if (move.white) {
-        rows.last.white = move;
-      } else {
-        rows.last.black = move;
-      }
-    }
-    Widget cell(BookLineMove? move) {
-      if (move == null) return const SizedBox.shrink();
-      final current = identical(move, moves.last);
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: current
-            ? BoxDecoration(
-                color: theme.colorScheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(8),
-              )
-            : null,
-        child: Text(
-          move.san,
-          style: current
-              ? theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSecondaryContainer,
-                  fontWeight: FontWeight.w600,
+      final current = i == moves.length - 1;
+      tokens.add(
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          decoration: current
+              ? BoxDecoration(
+                  color: theme.colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(6),
                 )
-              : theme.textTheme.bodyMedium,
+              : null,
+          child: Text(
+            move.san,
+            style: current
+                ? theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSecondaryContainer,
+                    fontWeight: FontWeight.w600,
+                  )
+                : theme.textTheme.bodyMedium,
+          ),
         ),
       );
     }
@@ -59,28 +65,10 @@ final class BookLineTable extends StatelessWidget {
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Line to here', style: theme.textTheme.labelMedium),
-            const SizedBox(height: 4),
-            for (final row in rows)
-              Row(
-                children: [
-                  SizedBox(
-                    width: 36,
-                    child: Text(
-                      '${row.number}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  Expanded(child: cell(row.white)),
-                  Expanded(child: cell(row.black)),
-                ],
-              ),
-          ],
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 4,
+          children: tokens,
         ),
       ),
     );
@@ -124,12 +112,4 @@ List<BookLineMove> bookLineMoves(ExplorationOrigin origin) {
     position = next;
   }
   return result;
-}
-
-final class _BookRow {
-  _BookRow(this.number);
-
-  final int number;
-  BookLineMove? white;
-  BookLineMove? black;
 }

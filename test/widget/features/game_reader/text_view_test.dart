@@ -396,7 +396,14 @@ void main() {
     await selectBoardAction(tester, 'Analyze position');
     await tester.pumpAndSettle();
     expect(find.text('Exploring from 1. e4'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey<String>('engine-toggle')),
+          )
+          .isSelected,
+      isFalse,
+    );
     expect(repository.loadedOrigin?.authoredPath, [0]);
     expect(repository.loadedOrigin?.authoredMoves, ['e2e4']);
     expect(repository.loadedOrigin?.label, '1. e4');

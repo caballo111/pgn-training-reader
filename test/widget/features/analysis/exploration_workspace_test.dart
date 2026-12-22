@@ -391,7 +391,14 @@ void main() {
         find.text('Engine paused on entry · enable it to continue analysis'),
         findsOneWidget,
       );
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey<String>('engine-toggle')),
+            )
+            .isSelected,
+        isFalse,
+      );
     },
   );
 

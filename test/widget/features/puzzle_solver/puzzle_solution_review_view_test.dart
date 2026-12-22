@@ -633,7 +633,14 @@ void main() {
     expect(workspace.origin.authoredMoves, ['e2e4']);
     expect(workspace.origin.label, '1. e4');
     expect(workspace.orientation, PuzzleSide.black);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey<String>('engine-toggle')),
+          )
+          .isSelected,
+      isFalse,
+    );
 
     await tester.tap(find.byTooltip('Return to review'));
     await tester.pumpAndSettle();

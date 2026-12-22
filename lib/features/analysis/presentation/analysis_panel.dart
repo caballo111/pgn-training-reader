@@ -16,6 +16,9 @@ import '../application/analysis_controller.dart';
 export '../../../domain/analysis/analysis_engine.dart'
     show AnalysisEngineFactory;
 
+/// Whether the engine is on, and whether it can be switched right now.
+typedef EngineToggleState = ({bool on, bool enabled});
+
 /// Optional, local engine assistance for one visible chess position.
 ///
 /// Analysis begins only after the learner enables the engine. Scores always
@@ -29,6 +32,7 @@ final class AnalysisPanel extends StatefulWidget {
     this.onSuggestionArrowsChanged,
     this.enabled = true,
     this.compact = false,
+    this.engineToggle,
     super.key,
   });
 
@@ -58,6 +62,10 @@ final class AnalysisPanel extends StatefulWidget {
 
   /// Renders a small summary and moves secondary engine controls out of view.
   final bool compact;
+
+  /// When given, the owner shows the engine on/off control, so the panel
+  /// leaves its own switch out and keeps this in step with the engine.
+  final ValueNotifier<EngineToggleState>? engineToggle;
 
   @override
   AnalysisPanelState createState() => AnalysisPanelState();
@@ -94,6 +102,20 @@ final class AnalysisPanelState extends State<AnalysisPanel>
   /// explain the engine's state when a new workspace opens. It never starts an
   /// engine by itself.
   bool get engineRequested => _engineRequested;
+
+  /// Turns the engine on or off for an owner that shows its own control.
+  Future<void> setEngineRequested(bool requested) =>
+      _setEngineRequested(requested);
+
+  void _publishEngineToggle(bool canToggle) {
+    final toggle = widget.engineToggle;
+    if (toggle == null) return;
+    final next = (on: _engineRequested, enabled: canToggle);
+    if (toggle.value == next) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) toggle.value = next;
+    });
+  }
   bool get _hasPosition {
     if (widget.startingFen.trim().isEmpty) return false;
     try {
@@ -550,6 +572,8 @@ final class AnalysisPanelState extends State<AnalysisPanel>
 
   @override
   Widget build(BuildContext context) {
+    final canToggle = _canEnable && _appActive && !_preparingToLeave;
+    _publishEngineToggle(canToggle);
     if (!_hasPosition) return const SizedBox.shrink();
     final result = _result;
     final candidateLine = result == null
@@ -558,7 +582,6 @@ final class AnalysisPanelState extends State<AnalysisPanel>
     final lineUnavailable = candidateLine == null;
     final line = candidateLine ?? const <_EngineLinePly>[];
     final hasSuggestion = line.isNotEmpty;
-    final canToggle = _canEnable && _appActive && !_preparingToLeave;
     final controller = _controller;
     if (widget.compact) {
       return _compactPanel(
@@ -681,6 +704,14 @@ final class AnalysisPanelState extends State<AnalysisPanel>
     required bool canToggle,
     required AnalysisController? controller,
   }) {
+    final ownerToggles = widget.engineToggle != null;
+    // With the toggle in the owner's header, an idle engine needs no row.
+    if (ownerToggles &&
+        result == null &&
+        !_engineRequested &&
+        _message == null) {
+      return const SizedBox.shrink();
+    }
     final scale = MediaQuery.textScalerOf(context).scale(1);
     final side = _sideToMove;
     final sideName = side == chess.Side.white ? 'White' : 'Black';
@@ -705,7 +736,7 @@ final class AnalysisPanelState extends State<AnalysisPanel>
                       height: topRowHeight,
                       child: Row(
                         children: [
-                          _compactEngineSwitch(canToggle),
+                          if (!ownerToggles) _compactEngineSwitch(canToggle),
                           Expanded(
                             child: _compactScore(
                               score: score,
@@ -738,7 +769,9 @@ final class AnalysisPanelState extends State<AnalysisPanel>
                 )
               : Row(
                   children: [
-                    if (constraints.maxWidth >= 290 && !largeText)
+                    if (!ownerToggles &&
+                        constraints.maxWidth >= 290 &&
+                        !largeText)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 4),
                         child: Text(
@@ -746,7 +779,7 @@ final class AnalysisPanelState extends State<AnalysisPanel>
                           style: Theme.of(context).textTheme.labelMedium,
                         ),
                       ),
-                    _compactEngineSwitch(canToggle),
+                    if (!ownerToggles) _compactEngineSwitch(canToggle),
                     Expanded(
                       child: _compactScore(
                         score: score,

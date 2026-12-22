@@ -76,6 +76,10 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
   final GlobalKey<AnalysisPanelState> _analysisKey =
       GlobalKey<AnalysisPanelState>();
 
+  /// The engine's on/off state, shown as a toggle in the header.
+  final ValueNotifier<EngineToggleState> _engineToggle =
+      ValueNotifier<EngineToggleState>((on: false, enabled: false));
+
   @override
   void initState() {
     super.initState();
@@ -103,6 +107,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
   @override
   void dispose() {
     _saveDebounce?.cancel();
+    _engineToggle.dispose();
     super.dispose();
   }
 
@@ -491,6 +496,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
             moves: session.moves,
             engineFactory: widget.engineFactory,
             compact: true,
+            engineToggle: _engineToggle,
             onExploreSuggestion: _playSuggestedMoves,
             onSuggestionArrowsChanged: _onSuggestionArrowsChanged,
           ),
@@ -518,6 +524,26 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.titleMedium,
+        ),
+      ),
+      ValueListenableBuilder<EngineToggleState>(
+        valueListenable: _engineToggle,
+        builder: (context, engine, _) => Semantics(
+          label: 'Local engine analysis',
+          toggled: engine.on,
+          excludeSemantics: true,
+          child: IconButton(
+            key: const ValueKey<String>('engine-toggle'),
+            tooltip: engine.on ? 'Turn engine off' : 'Turn engine on',
+            isSelected: engine.on,
+            onPressed: engine.enabled && !_returning
+                ? () => unawaited(
+                    _analysisKey.currentState?.setEngineRequested(!engine.on),
+                  )
+                : null,
+            icon: const Icon(Icons.memory_outlined),
+            selectedIcon: const Icon(Icons.memory),
+          ),
         ),
       ),
       PopupMenuButton<String>(

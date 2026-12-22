@@ -337,8 +337,7 @@ final class _TrainingSetsPageState extends State<TrainingSetsPage> {
                   builder: (context, snapshot) => _TrainingSetCard(
                     set: set,
                     overview: snapshot.data,
-                    loading:
-                        snapshot.connectionState != ConnectionState.done,
+                    loading: snapshot.connectionState != ConnectionState.done,
                     onTrain: _removing.contains(set.id)
                         ? null
                         : () => _train(set),
@@ -528,10 +527,7 @@ final class _TrainingSetCard extends StatelessWidget {
       return const SizedBox(height: 40);
     }
     if (overview == null) {
-      return FilledButton.tonal(
-        onPressed: onTrain,
-        child: const Text('Train'),
-      );
+      return FilledButton.tonal(onPressed: onTrain, child: const Text('Train'));
     }
     if (overview.phase == TrainingSetPhase.inProgress) {
       return FilledButton.icon(

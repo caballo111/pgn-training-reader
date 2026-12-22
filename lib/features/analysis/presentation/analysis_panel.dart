@@ -116,6 +116,7 @@ final class AnalysisPanelState extends State<AnalysisPanel>
       if (mounted) toggle.value = next;
     });
   }
+
   bool get _hasPosition {
     if (widget.startingFen.trim().isEmpty) return false;
     try {

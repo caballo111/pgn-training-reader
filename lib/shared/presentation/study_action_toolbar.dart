@@ -40,7 +40,7 @@ final class StudyActionToolbar extends StatelessWidget {
     this.compactBoard = false,
     this.primaryActions = const [],
     this.extraMenuItems = const [],
-    this.showBlockNavigation = true,
+    this.showBlockNavigation,
     super.key,
   });
 
@@ -60,11 +60,11 @@ final class StudyActionToolbar extends StatelessWidget {
   final List<StudyMenuAction> primaryActions;
   final List<StudyMenuAction> extraMenuItems;
 
-  /// Whether this screen navigates between blocks at all. When false, the
-  /// previous and next slots are left out instead of shown disabled. A screen
-  /// that navigates keeps both slots, so a block at either end only disables
-  /// one of them.
-  final bool showBlockNavigation;
+  /// Whether this screen navigates between blocks. When true, both slots
+  /// show, disabled while a callback is null. When false, they are left out.
+  /// When null, they show only if either callback is set, so screens that
+  /// never move between blocks don't show controls that can't work.
+  final bool? showBlockNavigation;
 
   static const double _slotWidth = 72;
   static const double _iconSlot = 48;
@@ -125,7 +125,7 @@ final class StudyActionToolbar extends StatelessWidget {
       ...extraMenuItems,
     ];
     final navigates =
-        showBlockNavigation && (onPreviousBlock != null || onNextBlock != null);
+        showBlockNavigation ?? (onPreviousBlock != null || onNextBlock != null);
     if (!navigates && labelled.isEmpty && secondary.isEmpty) {
       return const SizedBox.shrink();
     }

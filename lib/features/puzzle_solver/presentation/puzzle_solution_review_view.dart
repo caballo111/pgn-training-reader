@@ -576,6 +576,8 @@ final class PuzzleSolutionReviewViewState
           ],
         ),
         actions: StudyActionToolbar(
+          // Next exercise stays in place while it waits to be available.
+          showBlockNavigation: true,
           onPreviousBlock: widget.canAdvance ? widget.onPrevious : null,
           onToggleMode: widget.onToggleMode,
           solving: true,

@@ -429,8 +429,7 @@ final class GameReaderPageState extends State<GameReaderPage> {
             ),
       actions: [
         if (widget.onBookSettings != null &&
-            (content.contentType == ContentType.puzzle ||
-                !useBoardActionMenu))
+            (content.contentType == ContentType.puzzle || !useBoardActionMenu))
           IconButton(
             tooltip: 'Book settings',
             onPressed: _saving ? null : widget.onBookSettings,

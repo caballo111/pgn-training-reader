@@ -168,9 +168,7 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
           final theme = Theme.of(context);
           final immersive = _immersive.value > 0;
           final double? toolbarHeight =
-              MediaQuery.textScalerOf(context).scale(1) >= 1.5
-              ? 80
-              : null;
+              MediaQuery.textScalerOf(context).scale(1) >= 1.5 ? 80 : null;
           final modeStyle = theme.textTheme.labelMedium?.copyWith(
             color: paused
                 ? theme.colorScheme.tertiary

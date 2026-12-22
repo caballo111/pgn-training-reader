@@ -127,6 +127,7 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
           final progress = state.progress;
           final attempted =
               (progress?.passedCount ?? 0) +
+              (progress?.assistedCount ?? 0) +
               (progress?.wrongMoveOutcomeCount ?? 0) +
               (progress?.revealedCount ?? 0) +
               (progress?.skippedCount ?? 0) +
@@ -142,32 +143,34 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
               : state.activeItem?.contentType == ContentType.puzzle
               ? StudyMode.solving
               : StudyMode.reading;
-          final solvingPuzzle =
-              state.activeItem?.contentType == ContentType.puzzle &&
-              _review == null;
           final subtitle = [
-            'Cycle training',
             'Item ${current.clamp(0, total)} of $total',
             if (section?.isNotEmpty == true) section!,
           ].join(' · ');
           final sessionTime = _format(state.sessionActiveTime);
           final cycleTime = _format(state.cycleActiveTime);
-          final modeLabel = state.status == ActiveSessionStatus.paused
-              ? '${mode.label} · paused'
-              : mode.label;
+          final placeValue = '$subtitle. Cycle active time $cycleTime';
+          final paused = state.status == ActiveSessionStatus.paused;
+          final modeLabel = paused ? '${mode.label} · paused' : mode.label;
           final accessibleMetadata = [
             widget.controller.trainingSet.name,
+            'Cycle training',
             subtitle,
             modeLabel,
             'Session active time $sessionTime',
             'Cycle active time $cycleTime',
           ].join('. ');
+          final theme = Theme.of(context);
           return Scaffold(
             appBar: AppBar(
               leading: _backButton,
+              centerTitle: false,
+              scrolledUnderElevation: 0,
               toolbarHeight: MediaQuery.textScalerOf(context).scale(1) >= 1.5
                   ? 80
                   : null,
+              // Same two-line title as the book reader: name and mode, then
+              // where you are.
               title: Semantics(
                 container: true,
                 explicitChildNodes: true,
@@ -182,89 +185,114 @@ final class _ActiveSessionPageState extends State<ActiveSessionPage> {
                     children: [
                       Row(
                         children: [
-                          Expanded(
+                          Flexible(
                             child: ExcludeSemantics(
                               child: Text(
                                 widget.controller.trainingSet.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            flex: 2,
-                            fit: FlexFit.loose,
-                            child: Semantics(
-                              label: 'Study mode',
-                              value: modeLabel,
-                              excludeSemantics: true,
-                              child: Text(
-                                modeLabel,
-                                maxLines: 1,
-                                softWrap: false,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelSmall,
+                                style: theme.textTheme.titleMedium,
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Semantics(
-                            label: 'Session active time',
-                            value: sessionTime,
-                            child: ExcludeSemantics(
-                              child: Text(
-                                sessionTime,
-                                maxLines: 1,
-                                softWrap: false,
-                                style: Theme.of(context).textTheme.labelSmall,
+                            label: 'Study mode',
+                            value: modeLabel,
+                            excludeSemantics: true,
+                            child: Text(
+                              modeLabel,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: paused
+                                    ? theme.colorScheme.tertiary
+                                    : theme.colorScheme.primary,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      Tooltip(
-                        message: 'Cycle active time $cycleTime',
-                        excludeFromSemantics: true,
-                        child: Semantics(
-                          label: 'Cycle progress, section, and active time',
-                          value: '$subtitle. Cycle active time $cycleTime',
-                          excludeSemantics: true,
-                          child: Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              label: 'Cycle progress, section, and active time',
+                              value: placeValue,
+                              excludeSemantics: true,
+                              child: Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          Tooltip(
+                            message: 'Cycle active time $cycleTime',
+                            excludeFromSemantics: true,
+                            child: Semantics(
+                              label: 'Session active time',
+                              value: sessionTime,
+                              excludeSemantics: true,
+                              child: Text(
+                                sessionTime,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: theme.textTheme.labelSmall,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ),
               actions: [
-                if (state.status == ActiveSessionStatus.active &&
-                    !solvingPuzzle)
+                // Resume lives at the bottom of the paused screen, where the
+                // thumb is, so the app bar only offers Pause.
+                if (state.status == ActiveSessionStatus.active)
                   IconButton(
                     tooltip: 'Pause session',
                     onPressed: _pauseSession,
                     icon: const Icon(Icons.pause_circle_outline),
                   ),
-                if (state.status == ActiveSessionStatus.paused)
-                  IconButton(
-                    tooltip: 'Resume session',
-                    onPressed: widget.controller.resume,
-                    icon: const Icon(Icons.play_circle_outline),
-                  ),
               ],
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(3),
+                child: Semantics(
+                  label: 'Cycle progress',
+                  value: '${current.clamp(0, total)} of $total',
+                  excludeSemantics: true,
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    value: total == 0 ? 0 : current.clamp(0, total) / total,
+                  ),
+                ),
+              ),
             ),
             body: Column(
               children: [
                 Expanded(
-                  child: _review != null
-                      ? _reviewSurface(state, current, total)
-                      : _content(state, current, total),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: _review != null
+                            ? _reviewSurface(state, current, total)
+                            : _content(state, current, total),
+                      ),
+                      // Paused work is covered, not unmounted, so the
+                      // attempt and reading position are kept as they were.
+                      if (paused)
+                        Positioned.fill(
+                          child: _PausedPanel(
+                            onResume: widget.controller.resume,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 if (state.status == ActiveSessionStatus.active &&
                     state.activeItem != null &&
@@ -759,4 +787,69 @@ final class _ActivePuzzleSurfaceState extends State<_ActivePuzzleSurface> {
       );
     },
   );
+}
+
+/// Covers the board while a session is paused, with Resume within thumb reach.
+final class _PausedPanel extends StatelessWidget {
+  const _PausedPanel({required this.onResume});
+
+  final VoidCallback onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.pause_circle_outline,
+                          size: 48,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Session paused',
+                          style: theme.textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'The board is hidden and the clock is stopped, so '
+                          'this time does not count toward the cycle.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: onResume,
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Resume'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -19,12 +19,13 @@ final class StudyBlockActions {
   final List<StudyMenuAction> extraMenuItems;
 }
 
-/// Stable, accessible icon actions shared by reading and puzzle boards.
+/// The bottom bar shared by reading, solving and review boards.
 ///
-/// Block navigation is permanently anchored: previous on the leading edge and
-/// next on the trailing edge. The center reserves up to two contextual actions,
-/// which fade and crossfade in place without moving either navigation control.
-/// Every other secondary action lives in the overflow menu.
+/// Slots always come in the same order: the overflow menu first, then up to
+/// two labelled actions, then previous and next grouped at the trailing edge.
+/// Navigation is left out on screens that never move between blocks, rather
+/// than shown disabled. Every other secondary action lives in the overflow
+/// menu.
 final class StudyActionToolbar extends StatelessWidget {
   const StudyActionToolbar({
     this.onPreviousBlock,
@@ -37,7 +38,9 @@ final class StudyActionToolbar extends StatelessWidget {
     this.onFlip,
     this.onToggleBoardSize,
     this.compactBoard = false,
+    this.primaryActions = const [],
     this.extraMenuItems = const [],
+    this.showBlockNavigation = true,
     super.key,
   });
 
@@ -51,14 +54,36 @@ final class StudyActionToolbar extends StatelessWidget {
   final VoidCallback? onFlip;
   final VoidCallback? onToggleBoardSize;
   final bool compactBoard;
+
+  /// Actions used often on this screen. They take the labelled slots before
+  /// the mode, reset and analysis actions, and overflow when space runs out.
+  final List<StudyMenuAction> primaryActions;
   final List<StudyMenuAction> extraMenuItems;
+
+  /// Whether this screen navigates between blocks at all. When false, the
+  /// previous and next slots are left out instead of shown disabled. A screen
+  /// that navigates keeps both slots, so a block at either end only disables
+  /// one of them.
+  final bool showBlockNavigation;
+
+  static const double _slotWidth = 72;
+  static const double _iconSlot = 48;
 
   @override
   Widget build(BuildContext context) {
-    final centerCandidates = <_CenterAction>[
+    final labelled = <_BarAction>[
+      for (final action in primaryActions)
+        _BarAction(
+          label: action.label,
+          shortLabel: action.shortLabel ?? action.label,
+          icon: Icon(action.icon),
+          menuIcon: action.icon,
+          onPressed: action.onSelected,
+        ),
       if (onToggleMode != null)
-        _CenterAction(
+        _BarAction(
           label: solving ? 'Switch to read mode' : 'Switch to solve mode',
+          shortLabel: solving ? 'Read' : 'Solve',
           icon: solving
               ? const Icon(Icons.menu_book_outlined)
               : const StudySolveIcon(),
@@ -68,15 +93,17 @@ final class StudyActionToolbar extends StatelessWidget {
           onPressed: onToggleMode!,
         ),
       if (onReset != null)
-        _CenterAction(
+        _BarAction(
           label: 'Reset board',
+          shortLabel: 'Reset',
           icon: const Icon(Icons.restart_alt),
           menuIcon: Icons.restart_alt,
           onPressed: onReset!,
         ),
       if (onAnalyze != null)
-        _CenterAction(
+        _BarAction(
           label: 'Analyze position',
+          shortLabel: 'Analyze',
           icon: const Icon(Icons.biotech_outlined),
           menuIcon: Icons.biotech_outlined,
           onPressed: onAnalyze!,
@@ -97,10 +124,9 @@ final class StudyActionToolbar extends StatelessWidget {
         ),
       ...extraMenuItems,
     ];
-    if (onPreviousBlock == null &&
-        onNextBlock == null &&
-        centerCandidates.isEmpty &&
-        secondary.isEmpty) {
+    final navigates =
+        showBlockNavigation && (onPreviousBlock != null || onNextBlock != null);
+    if (!navigates && labelled.isEmpty && secondary.isEmpty) {
       return const SizedBox.shrink();
     }
     return Material(
@@ -108,170 +134,148 @@ final class StudyActionToolbar extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final centerCount = _centerSlotsThatFit(
+          final inline = _labelledSlotsThatFit(
             width: constraints.maxWidth,
-            candidates: centerCandidates.length,
-            secondaryCount: secondary.length,
+            candidates: labelled.length,
+            hasSecondary: secondary.isNotEmpty,
+            navigates: navigates,
           );
           final overflowItems = <StudyMenuAction>[
-            for (final action in centerCandidates.skip(centerCount))
+            for (final action in labelled.skip(inline))
               StudyMenuAction(action.label, action.menuIcon, action.onPressed),
             ...secondary,
           ];
-          return Stack(
-            children: [
-              Row(
-                children: [
-                  _AnchoredButton(
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                // The overflow menu always takes the first slot, so it never
+                // sits beside Next.
+                if (overflowItems.isNotEmpty)
+                  _OverflowMenu(items: overflowItems),
+                for (final action in labelled.take(inline))
+                  _LabelledButton(action: action),
+                const Spacer(),
+                if (navigates) ...[
+                  IconButton(
                     tooltip: 'Previous block',
-                    icon: Icons.skip_previous,
+                    constraints: const BoxConstraints(
+                      minWidth: _iconSlot,
+                      minHeight: _iconSlot,
+                    ),
                     onPressed: onPreviousBlock,
+                    icon: const Icon(Icons.skip_previous),
                   ),
-                  const Spacer(),
-                  _AnchoredButton(
+                  IconButton(
                     tooltip: nextLabel,
-                    icon: nextLabel == 'Back to book'
-                        ? Icons.library_books_outlined
-                        : Icons.skip_next,
+                    constraints: const BoxConstraints(
+                      minWidth: _iconSlot,
+                      minHeight: _iconSlot,
+                    ),
                     onPressed: onNextBlock,
+                    icon: Icon(
+                      nextLabel == 'Back to book'
+                          ? Icons.library_books_outlined
+                          : Icons.skip_next,
+                    ),
                   ),
                 ],
-              ),
-              Center(
-                child: _ContextualCluster(
-                  actions: centerCandidates.take(centerCount).toList(),
-                ),
-              ),
-              if (overflowItems.isNotEmpty)
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  right: 48,
-                  child: Center(child: _OverflowMenu(items: overflowItems)),
-                ),
-            ],
+              ],
+            ),
           );
         },
       ),
     );
   }
 
-  /// Keeps up to two actions in the centered cluster. On panes too narrow for
-  /// the cluster to clear the overflow and Next, the extra actions fall back to
-  /// the overflow menu instead of overlapping the anchors.
-  static int _centerSlotsThatFit({
+  static int _labelledSlotsThatFit({
     required double width,
     required int candidates,
-    required int secondaryCount,
+    required bool hasSecondary,
+    required bool navigates,
   }) {
-    for (var slots = candidates < 2 ? candidates : 2; slots >= 0; slots--) {
-      final overflow = candidates - slots + secondaryCount;
-      if (overflow == 0 || width >= 192 + 48.0 * slots) return slots;
+    final cap = candidates < 2 ? candidates : 2;
+    for (var slots = cap; slots >= 0; slots--) {
+      final needsMenu = hasSecondary || slots < candidates;
+      final used =
+          8 +
+          (needsMenu ? _iconSlot : 0) +
+          (navigates ? 2 * _iconSlot : 0) +
+          slots * _slotWidth;
+      if (used <= width) return slots;
     }
     return 0;
   }
 }
 
-/// A navigation control that keeps its slot even when the action is disabled.
-final class _AnchoredButton extends StatelessWidget {
-  const _AnchoredButton({
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: tooltip,
-    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-    onPressed: onPressed,
-    icon: Icon(icon),
-  );
-}
-
-/// One candidate for the toolbar's centered contextual cluster.
-final class _CenterAction {
-  const _CenterAction({
+/// One action that can sit in a labelled slot or in the overflow menu.
+final class _BarAction {
+  const _BarAction({
     required this.label,
+    required this.shortLabel,
     required this.icon,
     required this.menuIcon,
     required this.onPressed,
   });
 
   final String label;
+  final String shortLabel;
   final Widget icon;
   final IconData menuIcon;
   final VoidCallback onPressed;
 }
 
-/// The centered contextual cluster: up to two actions that fade and rise into
-/// place when the surface appears, then crossfade slot by slot whenever the
-/// page swaps an action. The cluster width follows the action count; the
-/// anchored navigation controls never move.
-final class _ContextualCluster extends StatefulWidget {
-  const _ContextualCluster({required this.actions});
+/// An icon with a short caption, so the bar says what each button does.
+final class _LabelledButton extends StatelessWidget {
+  const _LabelledButton({required this.action});
 
-  final List<_CenterAction> actions;
-
-  @override
-  State<_ContextualCluster> createState() => _ContextualClusterState();
-}
-
-final class _ContextualClusterState extends State<_ContextualCluster> {
-  static const _entrance = Duration(milliseconds: 220);
-  static const _crossfade = Duration(milliseconds: 180);
-
-  var _entered = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _entered = true);
-    });
-  }
+  final _BarAction action;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final entrance = reduceMotion ? Duration.zero : _entrance;
-    return AnimatedSlide(
-      duration: entrance,
-      curve: Curves.easeOutCubic,
-      offset: _entered ? Offset.zero : const Offset(0, 0.18),
-      child: AnimatedOpacity(
-        duration: entrance,
-        curve: Curves.easeOut,
-        opacity: _entered ? 1 : 0,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final action in widget.actions)
-              SizedBox.square(
-                dimension: 48,
-                child: AnimatedSwitcher(
-                  duration: reduceMotion ? Duration.zero : _crossfade,
-                  switchInCurve: Curves.easeOut,
-                  switchOutCurve: Curves.easeIn,
+    return Tooltip(
+      message: action.label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        label: action.label,
+        excludeSemantics: true,
+        child: SizedBox(
+          width: StudyActionToolbar._slotWidth,
+          height: 56,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: action.onPressed,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AnimatedSwitcher(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
                   child: KeyedSubtree(
                     key: ValueKey(action.label),
-                    child: IconButton(
-                      tooltip: action.label,
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
+                    child: IconTheme.merge(
+                      data: IconThemeData(
+                        size: 22,
+                        color: theme.colorScheme.onSurface,
                       ),
-                      onPressed: action.onPressed,
-                      icon: action.icon,
+                      child: action.icon,
                     ),
                   ),
                 ),
-              ),
-          ],
+                const SizedBox(height: 2),
+                Text(
+                  action.shortLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -307,12 +311,22 @@ final class _OverflowMenu extends StatelessWidget {
   );
 }
 
-final class StudyMenuAction {
-  const StudyMenuAction(this.label, this.icon, this.onSelected);
 
+final class StudyMenuAction {
+  const StudyMenuAction(
+    this.label,
+    this.icon,
+    this.onSelected, {
+    this.shortLabel,
+  });
+
+  /// Full name, used in the overflow menu and as the tooltip.
   final String label;
   final IconData icon;
   final VoidCallback onSelected;
+
+  /// One or two words shown under the icon when the action sits in the bar.
+  final String? shortLabel;
 }
 
 /// Crossed swords distinguish puzzle solving from passive reading.

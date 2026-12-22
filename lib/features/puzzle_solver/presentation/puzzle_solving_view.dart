@@ -299,7 +299,8 @@ final class _PuzzleSolvingViewState extends State<PuzzleSolvingView>
           ? () => setState(() => _compactBoard = !_compactBoard)
           : null,
       compactBoard: _compactBoard,
-      extraMenuItems: enabled
+      // Hints are the action used most while solving, so they stay in the bar.
+      primaryActions: enabled
           ? [
               StudyMenuAction(
                 presentation.hintSquare == null ? 'Hint' : 'Show move',
@@ -311,13 +312,22 @@ final class _PuzzleSolvingViewState extends State<PuzzleSolvingView>
                       ? widget.controller.hint
                       : widget.controller.showMove,
                 ),
+                shortLabel: presentation.hintSquare == null
+                    ? 'Hint'
+                    : 'Show move',
               ),
+            ]
+          : const [],
+      extraMenuItems: enabled
+          ? [
               StudyMenuAction(
                 'Show solution',
                 Icons.visibility_outlined,
                 () => _run(widget.controller.reveal),
               ),
-              StudyMenuAction('Pause', Icons.pause, _pause),
+              // A cycle pauses the whole session from the app bar instead.
+              if (widget.pauseOwnAttempt)
+                StudyMenuAction('Pause', Icons.pause, _pause),
               if (!widget.isCasualPractice)
                 StudyMenuAction(
                   'Skip puzzle',

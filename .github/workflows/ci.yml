@@ -55,3 +55,31 @@ jobs:
               flutter build apk --debug --no-pub --target "$test_file"
             fi
           done
+
+  # Builds an installable debug APK on every run and keeps it as a download,
+  # separately from the checks above, so a failing golden never blocks trying
+  # a build on a phone.
+  debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up pinned Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Build Android debug application
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgn-training-reader-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

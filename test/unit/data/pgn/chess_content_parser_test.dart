@@ -1,9 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pgntrainingreader/core/errors/app_failure.dart';
 import 'package:pgntrainingreader/data/pgn/dartchess_content_parser.dart';
+import 'package:pgntrainingreader/domain/chess_content/chess_content.dart';
 import 'package:pgntrainingreader/domain/chess_content/content_type.dart';
 import 'package:pgntrainingreader/domain/chess_content/move_node.dart';
 import 'package:pgntrainingreader/data/pgn/scanner/pgn_boundary_scanner.dart';
+import 'package:pgntrainingreader/domain/training/authored_line_puzzle_evaluator.dart';
+import 'package:pgntrainingreader/domain/training/puzzle_attempt.dart';
+import 'package:pgntrainingreader/domain/training/puzzle_completion_policy.dart';
 
 void main() {
   test('sole Z0 instruction preserves commentary and headers without a move', () {
@@ -229,5 +233,106 @@ void main() {
       node = node.children.isEmpty ? null : node.children.first;
     }
     expect(moves, 1200);
+  });
+
+  group('null moves in variations', () {
+    ChessContent parse(String moves, {ContentType type = ContentType.puzzle}) =>
+        const DartchessContentParser().parse(
+          '[Event "Synthetic"]\n\n$moves',
+          contentType: type,
+        );
+
+    Matcher illegalMove() => throwsA(
+      isA<PgnFailure>().having(
+        (failure) => failure.code,
+        'code',
+        'pgn_illegal_authored_move',
+      ),
+    );
+
+    test('keep the exercise readable and the side line as text', () {
+      for (final type in [ContentType.puzzle, ContentType.text]) {
+        for (final token in ['Z0', '--']) {
+          final content = parse(
+            '1. e4 (1. d4) 1... e5 (1... c5 2. Nf3) '
+            '({After a quiet move} 1... a6 {, White threatens} '
+            '2. $token h6 \$1 3. d4) 2. Nf3 *',
+            type: type,
+          );
+          expect(content.rootMoves.map((move) => move.san), ['e4', 'd4']);
+          final replies = content.rootMoves.first.children;
+          expect(replies.map((move) => move.san), ['e5', 'c5']);
+          expect(replies.first.startingComments, [
+            '(After a quiet move 1... a6, White threatens 2. -- h6! 3. d4)',
+          ]);
+          expect(replies.first.comments, isEmpty);
+          expect(replies.first.children.single.san, 'Nf3');
+          expect(replies.last.children.single.san, 'Nf3');
+        }
+      }
+    });
+
+    test('never leave a shortened line as an accepted answer', () {
+      for (final policy in PuzzleCompletionPolicy.values) {
+        final evaluator = AuthoredLinePuzzleEvaluator(completionPolicy: policy)
+          ..initialize(
+            puzzle: parse('1. e4 (1. d4 d5 2. Z0 Nf6 {✔}) 1... e5 2. Nf3 *'),
+            attempt: PuzzleAttempt(
+              id: 'attempt',
+              blockId: 'block',
+              cycleId: 'cycle',
+              sessionId: 'session',
+              status: PuzzleAttemptStatus.active,
+              startedAt: DateTime.utc(2026),
+            ),
+          );
+        final state = evaluator.submitMove(uci: 'd2d4');
+        expect(state.attempt.outcome, PuzzleAttemptOutcome.wrongMove);
+      }
+    });
+
+    test('do not turn a quoted solution sign into a completion marker', () {
+      final content = parse('1. e4 (1. d4 Z0 2. c4 {✔}) 1... e5 *');
+      expect(content.rootMoves.single.startingComments.single, contains('✔'));
+      // Completion markers are searched only in ordinary comments.
+      expect(content.rootMoves.single.comments, isEmpty);
+    });
+
+    test('keep nested variations and never promote an alternative', () {
+      final nested = parse(
+        '1. e4 e5 (1... c5 2. Nf3 (2. Z0 d6) 2... d6) 2. Nf3 *',
+      );
+      final sicilian = nested.rootMoves.single.children.last;
+      expect(sicilian.children.single.startingComments, ['(2. -- d6)']);
+      expect(sicilian.children.single.children.single.san, 'd6');
+
+      final alternative = parse('1. e4 e5 (1... c5 2. Z0 (2. Nf3 d6) d6) *');
+      final reply = alternative.rootMoves.single.children.single;
+      expect(reply.san, 'e5');
+      expect(reply.startingComments, ['(1... c5 2. -- (2. Nf3 d6) 2... d6)']);
+    });
+
+    test('are still refused on the main line', () {
+      for (final moves in [
+        '1. Z0 *',
+        '1. e4 Z0 *',
+        '1. e4 -- 2. d4 *',
+        '1. Z0 (1. e4) *',
+        '1. e4 (1. d4 Z0) 1... Z0 *',
+      ]) {
+        expect(() => parse(moves), illegalMove(), reason: moves);
+      }
+    });
+
+    test('do not hide illegal moves before or after them', () {
+      for (final moves in [
+        '1. e4 (1. e5 Z0) *',
+        '1. e4 (1. d4 Z0 2. d6) *',
+        '1. e4 (1. d4 Z0 2. c4 (2. Qh8)) *',
+        '1. e4 e5 2. Nf3 (2. Qh5 Nc6 3. Qxf7+ Z0) *',
+      ]) {
+        expect(() => parse(moves), illegalMove(), reason: moves);
+      }
+    });
   });
 }

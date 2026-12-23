@@ -38,15 +38,7 @@ jobs:
         run: flutter analyze lib test integration_test tool
 
       - name: Run unit and widget tests
-        run: flutter test --no-pub test
-
-      - name: Upload puzzle golden failure images
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: puzzle-golden-failures
-          path: test/widget/features/puzzle_solver/failures
-          if-no-files-found: ignore
+        run: flutter test --no-pub --exclude-tags golden test
 
       - name: Build Android debug application
         run: flutter build apk --debug --no-pub
@@ -59,6 +51,33 @@ jobs:
               flutter build apk --debug --no-pub --target "$test_file"
             fi
           done
+
+  # Text is drawn with slightly different edges on each platform, so golden
+  # images are compared where they are made: on a Mac.
+  goldens:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up pinned Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Compare golden images
+        run: flutter test --no-pub --tags golden test
+
+      - name: Upload golden failure images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: test/**/failures
+          if-no-files-found: ignore
 
   # Builds an installable debug APK on every run and keeps it as a download,
   # separately from the checks above, so a failing golden never blocks trying

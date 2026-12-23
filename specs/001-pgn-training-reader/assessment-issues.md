@@ -186,6 +186,8 @@ Implementation notes:
   still excludes FEN/setup, authored Puzzle/Demonstration, other null spellings,
   mixed move sequences, and variations. This extends ASSESS-001's original
   Z0-only policy; it does not enable playable null moves.
+  Variations containing null moves were later made readable as text; see
+  FR-012a.
 - Both spellings produce Instruction when classification is inferred, retain
   the exact placeholder metadata, headers, and comments, and create no moves.
   Persisted classification overrides remain authoritative. The reader explains

@@ -364,6 +364,14 @@ And the user receives an actionable recovery path rather than silent data loss.
 - **FR-012**: The application MUST preserve standard tags, `SetUp`, `FEN`,
   comments, NAGs, recursive annotation variations, Unicode metadata, moves,
   and results whenever the source is readable.
+- **FR-012a**: A null move ("pass", written `Z0` or `--`) inside a variation
+  MUST NOT make its block unreadable. The innermost variation whose own line
+  contains it MUST be shown in full as comment text on the move it replaces,
+  and MUST NOT be playable, scored, or read as a completion marker. A null move
+  on the main line MUST still be refused, as MUST an illegal move anywhere,
+  including one before or after a null move and a pass while in check. The sole
+  exception on the main line is the unscored `1. Z0 *` / `1. -- *`
+  instructional placeholder page.
 - **FR-013**: Application-specific classification and metadata MAY be read from
   documented `X-` tags, including `X-ContentType`, `X-ExerciseId`,
   `X-Section`, `X-Sequence`, `X-Theme`, and `X-Difficulty`.
@@ -547,6 +555,9 @@ And the user receives an actionable recovery path rather than silent data loss.
   automatically passed or treated as an engine puzzle.
 - A puzzle with multiple authored acceptable first moves MUST accept each
   matching variation and reject unrelated legal moves.
+- A variation kept only as text because it contains a null move (FR-012a) is not
+  an authored acceptable move. Its line MUST NOT be shortened into a playable
+  one, because the shortened end would count as a completed answer.
 - An attempt that is paused before the first move still records timing and can
   be resumed or abandoned; active duration may be zero.
 - Clock changes, daylight-saving changes, and crossing midnight MUST not change

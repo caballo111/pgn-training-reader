@@ -1,3 +1,6 @@
+@Tags(['golden'])
+library;
+
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -292,7 +295,7 @@ void main() {
 }
 
 /// Allows only a few low-intensity rasterization differences in these snapshots.
-/// These snapshots match Linux ARM64 output; ubuntu-latest CI uses x64.
+/// These snapshots are made and compared on macOS; see dart_test.yaml.
 /// Layout changes, image size changes, and larger color changes still fail.
 final class _PhoneGoldenComparator extends LocalFileComparator {
   _PhoneGoldenComparator(super.testFile);

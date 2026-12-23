@@ -1,0 +1,4 @@
+tags:
+  # Screenshot comparisons. Text edges differ between platforms, so make and
+  # compare these on macOS. Elsewhere, run with: --exclude-tags golden
+  golden:

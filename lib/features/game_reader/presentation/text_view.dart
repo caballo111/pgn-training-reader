@@ -74,7 +74,6 @@ final class TextViewState extends State<TextView> {
   bool _contentReplacementPending = false;
   bool _workspaceContentSuperseded = false;
   bool _openingWorkspace = false;
-  bool _workspaceEngineWasEnabled = false;
   int _contentGeneration = 0;
 
   static int _nextEphemeralScope = 0;
@@ -256,7 +255,6 @@ final class TextViewState extends State<TextView> {
                 origin: origin,
                 repository: _workspaceRepository,
                 engineFactory: _workspaceEngineFactory,
-                engineWasEnabled: _workspaceEngineWasEnabled,
                 persistenceMessage: widget.persistenceMessage,
                 orientation: _workspaceOrientation ?? _orientation,
                 bookContext: _bookContext,
@@ -506,7 +504,6 @@ final class TextViewState extends State<TextView> {
       _workspaceOrientation = orientationAtTap;
       _workspaceRepository = repositoryAtTap;
       _workspaceEngineFactory = engineFactoryAtTap;
-      _workspaceEngineWasEnabled = false;
       _workspaceContentSuperseded = false;
       _contentReplacementPending = false;
     });
@@ -592,7 +589,6 @@ final class TextViewState extends State<TextView> {
       _workspaceOrientation = null;
       _workspaceRepository = null;
       _workspaceEngineFactory = null;
-      _workspaceEngineWasEnabled = false;
       _contentReplacementPending = false;
       _workspaceContentSuperseded = false;
     });

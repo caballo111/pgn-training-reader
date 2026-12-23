@@ -1,5 +1,6 @@
 import 'content_type.dart';
 import 'move_node.dart';
+import 'solution_marker.dart';
 
 /// Faithful domain representation of one parsed PGN block.
 ///
@@ -17,6 +18,7 @@ final class ChessContent {
     required ContentType contentType,
     bool inferredClassification = false,
     String? instructionalPlaceholder,
+    String solutionMarker = defaultSolutionMarker,
   }) {
     if (startingFen.isEmpty) {
       throw ArgumentError.value(
@@ -41,6 +43,7 @@ final class ChessContent {
       contentType: contentType,
       inferredClassification: inferredClassification,
       instructionalPlaceholder: instructionalPlaceholder,
+      solutionMarker: solutionMarker,
     );
   }
 
@@ -53,6 +56,7 @@ final class ChessContent {
     required this.contentType,
     required this.inferredClassification,
     required this.instructionalPlaceholder,
+    required this.solutionMarker,
   });
 
   /// PGN tag names and values, including custom tags, in source order.
@@ -91,6 +95,21 @@ final class ChessContent {
   /// Exact supported export placeholder; never a playable or scored move.
   final String? instructionalPlaceholder;
 
+  /// Sign that marks solution moves in this block's source; empty for none.
+  final String solutionMarker;
+
+  ChessContent withSolutionMarker(String marker) => ChessContent(
+    headers: headers,
+    startingFen: startingFen,
+    rootMoves: rootMoves,
+    comments: comments,
+    result: result,
+    contentType: contentType,
+    inferredClassification: inferredClassification,
+    instructionalPlaceholder: instructionalPlaceholder,
+    solutionMarker: marker,
+  );
+
   ChessContent withContentType(ContentType type) => ChessContent(
     headers: headers,
     startingFen: startingFen,
@@ -100,6 +119,7 @@ final class ChessContent {
     contentType: type,
     inferredClassification: false,
     instructionalPlaceholder: instructionalPlaceholder,
+    solutionMarker: solutionMarker,
   );
 
   @override
@@ -113,7 +133,8 @@ final class ChessContent {
           other.result == result &&
           other.contentType == contentType &&
           other.inferredClassification == inferredClassification &&
-          other.instructionalPlaceholder == instructionalPlaceholder;
+          other.instructionalPlaceholder == instructionalPlaceholder &&
+          other.solutionMarker == solutionMarker;
 
   @override
   int get hashCode => Object.hash(
@@ -125,6 +146,7 @@ final class ChessContent {
     contentType,
     inferredClassification,
     instructionalPlaceholder,
+    solutionMarker,
   );
 }
 

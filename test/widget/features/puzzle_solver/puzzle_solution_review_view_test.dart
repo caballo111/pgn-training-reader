@@ -129,7 +129,6 @@ void main() {
       );
       expect(find.text('e4'), findsWidgets);
       expect(find.text(labels[expectedOutcome]!), findsOneWidget);
-      expect(find.text('Review solution'), findsOneWidget);
       expect(find.byTooltip(labels[expectedOutcome]!), findsOneWidget);
       expect(find.bySemanticsLabel('Puzzle outcome'), findsOneWidget);
       expect(
@@ -185,10 +184,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Solution revealed'), findsOneWidget);
-    expect(find.text('Review solution'), findsOneWidget);
-    expect(find.text('Review my tries'), findsOneWidget);
-    await tester.tap(find.text('Review my tries'));
-    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Explore after d4'));
     await tester.tap(find.text('Explore after d4'));
     await tester.pumpAndSettle();
@@ -243,8 +238,6 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Review my tries'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Explore before illegal e2e5'));
     await tester.tap(find.text('Explore before illegal e2e5'));
@@ -306,8 +299,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Solution revealed'), findsOneWidget);
-    await tester.tap(find.text('Review my tries'));
-    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Explore after d4'));
     final tryTile = tester.widget<ListTile>(
       find.ancestor(
@@ -536,7 +527,13 @@ void main() {
       await tester.pumpAndSettle();
       await selectBoardAction(tester, 'Analyze position');
       await tester.pumpAndSettle();
-      expect(find.text('Exploring from starting position'), findsOneWidget);
+      expect(
+        tester
+            .widget<ExplorationWorkspace>(find.byType(ExplorationWorkspace))
+            .origin
+            .label,
+        'starting position',
+      );
       expect(repository.loadedOrigins.last.authoredMoves, isEmpty);
 
       await tester.tap(find.text('Explore another book move'));
@@ -642,7 +639,14 @@ void main() {
     expect(workspace.origin.authoredMoves, ['e2e4']);
     expect(workspace.origin.label, '1. e4');
     expect(workspace.orientation, PuzzleSide.black);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey<String>('engine-toggle')),
+          )
+          .isSelected,
+      isFalse,
+    );
 
     await tester.tap(find.byTooltip('Return to review'));
     await tester.pumpAndSettle();
@@ -718,10 +722,10 @@ void main() {
     expect(find.byTooltip('Next exercise'), findsOneWidget);
     expect(
       tester
-          .widget<IconButton>(
+          .widget<FilledButton>(
             find.ancestor(
-              of: find.byIcon(Icons.skip_next),
-              matching: find.byType(IconButton),
+              of: find.text('Next exercise'),
+              matching: find.byType(FilledButton),
             ),
           )
           .onPressed,
@@ -1051,10 +1055,9 @@ void main() {
       expect(rect.top, greaterThanOrEqualTo(0));
       expect(rect.bottom, lessThanOrEqualTo(640));
     }
-    await tester.tap(find.byTooltip('More board actions'));
-    await tester.pumpAndSettle();
-    expect(find.text('Try again'), findsOneWidget);
-    await tester.tap(find.text('Try again'));
+    // Try again is a labelled action in the bar, beside Next.
+    expect(find.byTooltip('Try again'), findsOneWidget);
+    await tester.tap(find.byTooltip('Try again'));
     await tester.pumpAndSettle();
     final actionBottomBeforeScroll = tester.getRect(next).bottom;
     // Scroll as a learner would: lazy children of different heights can

@@ -4,6 +4,8 @@ import 'package:chessground/chessground.dart' as chessground;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pgntrainingreader/domain/analysis/analysis_engine.dart';
+import 'package:pgntrainingreader/domain/analysis/exploration_repository.dart';
 import 'package:pgntrainingreader/domain/analysis/exploration_session.dart';
 import 'package:pgntrainingreader/domain/chess_content/chess_content.dart';
 import 'package:pgntrainingreader/domain/chess_content/content_type.dart';
@@ -107,7 +109,7 @@ void main() {
   );
 
   testWidgets(
-    'phone analysis shows selected continuation arrow and a back action',
+    'phone analysis shows one engine line, flowing moves and bottom arrows',
     (tester) async {
       await phone(
         tester,
@@ -120,17 +122,58 @@ void main() {
             authoredMoves: const [],
             label: 'starting position',
           ),
-          initialMoves: const ['e2e4', 'e7e5', 'g1f3'],
-          initialMovesAreEngine: true,
+          repository: _Draft(),
+          engineFactory: _Engine.new,
           onReturn: () {},
           returnLabel: 'Return to reading',
         ),
       );
       expect(find.byTooltip('Return to reading'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('engine-toggle')));
+      await tester.pumpAndSettle();
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('../../golden/board_ui/analysis.png'),
       );
     },
   );
+}
+
+/// 1. e4 e5 2. Nf3 Nc6 3. Bb5 with 2... Nf6 3. Nxe5 d6 beside it.
+final class _Draft implements ExplorationRepository {
+  @override
+  Future<ExplorationSession?> load(ExplorationOrigin origin) async {
+    ExplorationSession play(ExplorationSession session, List<String> moves) =>
+        moves.fold(session, (next, move) => next.playUci(move));
+    final start = ExplorationSession.initial(origin: origin);
+    const shared = ['e2e4', 'e7e5', 'g1f3'];
+    final main = play(start, [...shared, 'b8c6', 'f1b5']).first();
+    final both = play(main, [...shared, 'g8f6', 'f3e5', 'd7d6']);
+    return both.selectPath(const [0, 0, 0, 0, 0]);
+  }
+
+  @override
+  Future<void> save(ExplorationSession session) async {}
+}
+
+final class _Engine implements AnalysisEngine {
+  @override
+  Stream<AnalysisResult> analyze({
+    required String startingFen,
+    required List<String> moves,
+    required Duration budget,
+  }) => Stream.value(
+    const AnalysisResult(
+      depth: 22,
+      centipawns: 31,
+      principalVariation: ['a7a6', 'b5a4', 'g8f6', 'e1g1', 'f8e7'],
+      isComplete: true,
+    ),
+  );
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {}
 }

@@ -105,7 +105,7 @@ final class LibraryPuzzlePracticeState extends State<LibraryPuzzlePractice>
   StudyPresentationStore get _store =>
       StudyPresentationStore(widget.dependencies.database, widget.blockId);
   PuzzleCompletionPolicy get _defaultPolicy =>
-      hasCompletionMarker(widget.puzzle.rootMoves)
+      hasCompletionMarker(widget.puzzle.rootMoves, widget.puzzle.solutionMarker)
       ? PuzzleCompletionPolicy.keyMoves
       : PuzzleCompletionPolicy.allMoves;
 

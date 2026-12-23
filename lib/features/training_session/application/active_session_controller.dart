@@ -10,6 +10,7 @@ import '../../../domain/chess_content/content_type.dart';
 import '../../../domain/training/cycle.dart';
 import '../../../domain/training/lifecycle_status.dart';
 import '../../../domain/training/progress_aggregate.dart';
+import '../../../domain/training/cycle_comparison.dart';
 import '../../../domain/training/puzzle_attempt.dart';
 import '../../../domain/training/puzzle_completion_policy.dart';
 import '../../../domain/training/puzzle_interaction_repository.dart';
@@ -41,6 +42,8 @@ final class ActiveSessionState {
     this.sessionActiveTime = Duration.zero,
     this.cycleActiveTime = Duration.zero,
     this.errorMessage,
+    this.lastCycleComparison,
+    this.lastCycleItem,
   });
 
   final ActiveSessionStatus status;
@@ -53,6 +56,13 @@ final class ActiveSessionState {
   final Duration sessionActiveTime;
   final Duration cycleActiveTime;
   final String? errorMessage;
+
+  /// This cycle so far against the previous cycle on the same puzzles, or
+  /// null when there is no previous cycle or nothing to compare yet.
+  final CycleSoFarComparison? lastCycleComparison;
+
+  /// How the active puzzle went in the previous cycle, when it was finished.
+  final PreviousPuzzleResult? lastCycleItem;
 }
 
 /// Drives one cycle across bounded sessions, including safe lifecycle pauses.
@@ -71,6 +81,9 @@ final class ActiveSessionController extends ChangeNotifier
   TrainingSet trainingSet;
   final PuzzleCompletionPolicy completionPolicy;
   PuzzleCompletionPolicy _effectivePolicy = PuzzleCompletionPolicy.allMoves;
+
+  /// The policy this cycle is scored with, once the session has started.
+  PuzzleCompletionPolicy get effectivePolicy => _effectivePolicy;
   final TrainingSessionService sessionService;
   final TrainingRepository repository;
   final ChessContentRepository contentRepository;
@@ -313,6 +326,8 @@ final class ActiveSessionController extends ChangeNotifier
         content: _state.content,
         attempt: updatedAttempt ?? _state.attempt,
         progress: _state.progress,
+        lastCycleComparison: _state.lastCycleComparison,
+        lastCycleItem: _state.lastCycleItem,
         sessionActiveTime: _sessionAccumulated,
         cycleActiveTime: _cycleBaseTime,
       ),
@@ -347,6 +362,8 @@ final class ActiveSessionController extends ChangeNotifier
           content: _state.content,
           attempt: updatedAttempt ?? _state.attempt,
           progress: _state.progress,
+          lastCycleComparison: _state.lastCycleComparison,
+          lastCycleItem: _state.lastCycleItem,
           sessionActiveTime: _sessionAccumulated,
           cycleActiveTime: _cycleBaseTime,
         ),
@@ -375,11 +392,44 @@ final class ActiveSessionController extends ChangeNotifier
           cycle: _state.cycle,
           session: closed,
           progress: _state.progress,
+          lastCycleComparison: _state.lastCycleComparison,
+          lastCycleItem: _state.lastCycleItem,
           cycleActiveTime: _cycleBaseTime,
           sessionActiveTime: _state.sessionActiveTime,
         ),
       );
     });
+  }
+
+  bool _clockHeld = false;
+
+  /// Stops the clock while the person analyses, without pausing the session.
+  ///
+  /// Analysis is study, not solving, so its time isn't counted, and leaving
+  /// the app meanwhile doesn't pause the session. A puzzle attempt that is
+  /// still running keeps its own time.
+  void holdClock() {
+    if (_clockHeld) return;
+    _clockHeld = true;
+    final started = _nonPuzzleStartedMonotonic;
+    if (started == null) return;
+    final elapsed = clock.monotonicElapsed - started;
+    _sessionAccumulated += elapsed;
+    _cycleBaseTime += elapsed;
+    _localNonPuzzleCycleTime += elapsed;
+    _nonPuzzleStartedMonotonic = null;
+  }
+
+  /// Starts the clock again when analysis closes.
+  void releaseClock() {
+    if (!_clockHeld) return;
+    _clockHeld = false;
+    final item = _state.activeItem;
+    if (_state.status == ActiveSessionStatus.active &&
+        item != null &&
+        item.contentType != ContentType.puzzle) {
+      _nonPuzzleStartedMonotonic ??= clock.monotonicElapsed;
+    }
   }
 
   void refreshClock() {
@@ -393,6 +443,8 @@ final class ActiveSessionController extends ChangeNotifier
         content: _state.content,
         attempt: _state.attempt,
         progress: _state.progress,
+        lastCycleComparison: _state.lastCycleComparison,
+        lastCycleItem: _state.lastCycleItem,
         sessionActiveTime: _currentSessionElapsed,
         cycleActiveTime: _currentCycleElapsed,
       ),
@@ -401,6 +453,9 @@ final class ActiveSessionController extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Analysis holds the clock; with no attempt running there is nothing
+    // to pause, and pausing would cover the analysis on return.
+    if (_clockHeld && _attemptStartedMonotonic == null) return;
     if (state != AppLifecycleState.resumed &&
         _state.status == ActiveSessionStatus.active) {
       unawaited(
@@ -428,6 +483,13 @@ final class ActiveSessionController extends ChangeNotifier
         cursorItem ?? await sessionService.selectNextItem(cycleId: cycle.id);
     final progress = await repository.aggregateForCycle(cycle.id);
     final allAttempts = await repository.listAttempts(cycle.id);
+    final previousFirstAttempts = await _previousCycleFirstAttempts(cycle);
+    final lastCycleComparison = previousFirstAttempts == null
+        ? null
+        : compareCycleSoFar(
+            currentFirstAttempts: firstFinishedAttempts(allAttempts),
+            previousFirstAttempts: previousFirstAttempts,
+          );
     final cycleTime =
         allAttempts.fold<Duration>(
           Duration.zero,
@@ -453,6 +515,7 @@ final class ActiveSessionController extends ChangeNotifier
           progress: progress,
           sessionActiveTime: _sessionAccumulated,
           cycleActiveTime: cycleTime,
+          lastCycleComparison: lastCycleComparison,
         ),
       );
       return;
@@ -495,7 +558,7 @@ final class ActiveSessionController extends ChangeNotifier
       }
     } else {
       _attemptStartedMonotonic = null;
-      _nonPuzzleStartedMonotonic ??= clock.monotonicElapsed;
+      if (!_clockHeld) _nonPuzzleStartedMonotonic ??= clock.monotonicElapsed;
     }
     if (snapshots is CycleSnapshotRepository && attempt != null) {
       await (snapshots as CycleSnapshotRepository).setCycleCursor(
@@ -514,8 +577,38 @@ final class ActiveSessionController extends ChangeNotifier
         progress: progress,
         sessionActiveTime: _currentSessionElapsed,
         cycleActiveTime: cycleTime,
+        lastCycleComparison: lastCycleComparison,
+        lastCycleItem: previousFirstAttempts == null
+            ? null
+            : previousPuzzleResult(item.blockId, previousFirstAttempts),
       ),
     );
+  }
+
+  String? _previousForCycleId;
+  Map<String, PuzzleAttempt>? _previousFirstAttempts;
+
+  /// First finished attempts of the cycle before [cycle], loaded once per
+  /// cycle. The comparison is extra information, so a failure to read it
+  /// leaves it out instead of stopping training.
+  Future<Map<String, PuzzleAttempt>?> _previousCycleFirstAttempts(
+    Cycle cycle,
+  ) async {
+    if (_previousForCycleId == cycle.id) return _previousFirstAttempts;
+    Map<String, PuzzleAttempt>? result;
+    try {
+      final cycles = await repository.listCycles(trainingSet.id);
+      final index = cycles.indexWhere((candidate) => candidate.id == cycle.id);
+      if (index > 0) {
+        final attempts = await repository.listAttempts(cycles[index - 1].id);
+        result = firstFinishedAttempts(attempts);
+      }
+    } on Object {
+      result = null;
+    }
+    _previousForCycleId = cycle.id;
+    _previousFirstAttempts = result;
+    return result;
   }
 
   Duration get _currentSessionElapsed =>
@@ -573,6 +666,8 @@ final class ActiveSessionController extends ChangeNotifier
           content: _state.content,
           attempt: _state.attempt,
           progress: _state.progress,
+          lastCycleComparison: _state.lastCycleComparison,
+          lastCycleItem: _state.lastCycleItem,
           sessionActiveTime: _currentSessionElapsed,
           cycleActiveTime: _state.cycleActiveTime,
           errorMessage: error is AppFailure

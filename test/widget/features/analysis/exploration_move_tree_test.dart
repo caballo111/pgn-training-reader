@@ -26,147 +26,87 @@ ExplorationSession _sessionAtLeaf() =>
         .playUci('c7c5')
         .playUci('g1f3');
 
+Finder _move(String path) => find.byKey(ValueKey('exploration-move-$path'));
+
 void main() {
-  testWidgets(
-    'rewind keeps the full line visible and earlier siblings selectable',
-    (tester) async {
-      final session = _sessionAtLeaf().previous();
-      List<int>? selectedPath;
-
-      await tester.pumpWidget(
-        _treeApp(session, onSelectPath: (path) => selectedPath = path),
-      );
-
-      expect(find.text('2. Nf3'), findsOneWidget);
-      expect(find.text('Variations after 1. e4'), findsOneWidget);
-      expect(
-        tester
-            .getSemantics(find.byTooltip('Go to personal move 2, 1... c5'))
-            .getSemanticsData()
-            .flagsCollection
-            .isSelected,
-        Tristate.isTrue,
-      );
-      expect(
-        tester
-            .getSemantics(
-              find.byTooltip('Select personal variation c5 after 1. e4'),
-            )
-            .getSemanticsData()
-            .flagsCollection
-            .isSelected,
-        Tristate.isTrue,
-      );
-      expect(
-        find.byTooltip('Select personal variation e5 after 1. e4'),
-        findsOneWidget,
-      );
-
-      await tester.tap(
-        find.byTooltip('Select personal variation e5 after 1. e4'),
-      );
-      expect(selectedPath, [0, 0]);
-
-      await tester.tap(find.byTooltip('Go to personal move 3, 2. Nf3'));
-      expect(selectedPath, [0, 1, 0]);
-    },
-  );
-
-  testWidgets('shows engine provenance and provides delete and clear actions', (
+  testWidgets('every line stays visible as text and can be selected', (
     tester,
   ) async {
-    final session = ExplorationSession.initial(origin: _origin())
-        .playUci('e2e4', engineOrigin: true)
-        .first()
-        .playUci('d2d4');
-    final deletedPaths = <List<int>>[];
-    var clearCalls = 0;
+    final session = _sessionAtLeaf().previous();
+    final selected = <List<int>>[];
+    await tester.pumpWidget(_treeApp(session, onSelectPath: selected.add));
 
-    await tester.pumpWidget(
-      _treeApp(
-        session,
-        onDeleteBranch: deletedPaths.add,
-        onClearExploration: () => clearCalls++,
-      ),
-    );
-
-    expect(find.byIcon(Icons.memory), findsOneWidget);
+    // 1. e4 e5 2. Nf3 with 1... c5 2. Nf3 below it.
+    expect(find.text('1. e4'), findsOneWidget);
+    expect(find.text('e5'), findsOneWidget);
+    expect(find.text('1... c5'), findsOneWidget);
+    expect(find.text('2. Nf3'), findsNWidgets(2));
     expect(
-      find.byTooltip('Delete variation e4 after the exploration origin'),
-      findsOneWidget,
+      tester.getTopLeft(find.text('1... c5')).dy,
+      greaterThan(tester.getTopLeft(find.text('e5')).dy),
     );
-    expect(find.text('Delete from 1. d4'), findsOneWidget);
-    expect(find.text('Clear exploration'), findsOneWidget);
-    final selectedLabel = find.text('1. d4');
-    final selectedVisual = find.ancestor(
-      of: selectedLabel,
-      matching: find.byType(Ink),
-    );
-    final selectedTarget = find.ancestor(
-      of: selectedLabel,
-      matching: find.byType(InkWell),
-    );
-    expect(tester.getSize(selectedVisual.first).height, lessThanOrEqualTo(40));
-    expect(
-      tester.getSize(selectedTarget.first).height,
-      greaterThanOrEqualTo(48),
-    );
+    Tristate isSelected(String path) => tester
+        .getSemantics(_move(path))
+        .getSemanticsData()
+        .flagsCollection
+        .isSelected;
+    expect(isSelected('0.1'), Tristate.isTrue);
+    expect(isSelected('0'), Tristate.isFalse);
 
-    await tester.tap(
-      find.byTooltip('Delete variation e4 after the exploration origin'),
-    );
-    expect(deletedPaths, [
-      [0],
+    await tester.tap(find.text('e5'));
+    await tester.tap(_move('0.1.0'));
+    expect(selected, [
+      [0, 0],
+      [0, 1, 0],
     ]);
-    await tester.tap(find.text('Delete from 1. d4'));
-    expect(deletedPaths, [
-      [0],
-      [1],
-    ]);
-    await tester.tap(find.text('Clear exploration'));
-    expect(clearCalls, 1);
   });
 
-  testWidgets('delete selected sibling variation preserves the other branch', (
+  testWidgets('other first moves and nested lines are shown in order', (
     tester,
   ) async {
     final session = ExplorationSession.initial(origin: _origin())
         .playUci('e2e4')
         .playUci('e7e5')
+        .playUci('g1f3')
         .previous()
-        .playUci('c7c5');
-    List<int>? deletedPath;
-
-    await tester.pumpWidget(
-      _treeApp(session, onDeleteBranch: (path) => deletedPath = path),
-    );
-    await tester.tap(find.byTooltip('Delete variation c5 after 1. e4'));
-
-    expect(deletedPath, [0, 1]);
-    final afterDelete = session.deleteVariation(deletedPath!);
-    expect(afterDelete.root.single.children.map((node) => node.uci), ['e7e5']);
+        .playUci('f1c4')
+        .playUci('g8f6')
+        .previous()
+        .playUci('b8c6')
+        .first()
+        .playUci('d2d4');
+    await tester.pumpWidget(_treeApp(session));
+    final rows = [
+      for (final text in ['1. e4', '1. d4', '2. Bc4', '2... Nc6'])
+        tester.getTopLeft(find.text(text)),
+    ];
+    for (var index = 1; index < rows.length; index++) {
+      expect(rows[index].dy, greaterThan(rows[index - 1].dy));
+    }
+    expect(rows[3].dx, greaterThan(rows[2].dx));
   });
 
-  testWidgets(
-    'delete from the current move prunes an unbranched continuation',
-    (tester) async {
-      final session = ExplorationSession.initial(origin: _origin())
-          .playUci('e2e4')
-          .playUci('e7e5');
-      List<int>? deletedPath;
+  testWidgets('marks where engine moves start and deletes on a long press', (
+    tester,
+  ) async {
+    final session = ExplorationSession.initial(origin: _origin())
+        .playUci('e2e4', engineOrigin: true)
+        .playUci('e7e5', engineOrigin: true)
+        .first()
+        .playUci('d2d4');
+    final deleted = <List<int>>[];
+    await tester.pumpWidget(_treeApp(session, onDeleteBranch: deleted.add));
 
-      await tester.pumpWidget(
-        _treeApp(session, onDeleteBranch: (path) => deletedPath = path),
-      );
-      await tester.tap(find.text('Delete from 1... e5'));
-
-      expect(deletedPath, [0, 0]);
-      final afterDelete = session.deleteVariation(deletedPath!);
-      expect(afterDelete.currentPath, [0]);
-      expect(afterDelete.moves, ['e2e4']);
-      expect(afterDelete.root.single.children, isEmpty);
-    },
-  );
+    expect(find.byIcon(Icons.memory), findsOneWidget);
+    expect(find.bySemanticsLabel('1... e5, from engine'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
+    await tester.longPress(find.text('e5'));
+    expect(deleted, [
+      [0, 0],
+    ]);
+    expect(currentExplorationMoveLabel(session), '1. d4');
+    expect(currentExplorationMoveLabel(session.first()), isNull);
+  });
 
   testWidgets('navigation scrolls the current move into view', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 480));
@@ -207,7 +147,6 @@ Widget _treeApp(
   ExplorationSession session, {
   ValueChanged<List<int>>? onSelectPath,
   ValueChanged<List<int>>? onDeleteBranch,
-  VoidCallback? onClearExploration,
 }) => MaterialApp(
   home: Scaffold(
     body: SingleChildScrollView(
@@ -215,7 +154,6 @@ Widget _treeApp(
         session,
         onSelectPath: onSelectPath,
         onDeleteBranch: onDeleteBranch,
-        onClearExploration: onClearExploration,
       ),
     ),
   ),
@@ -225,11 +163,8 @@ Widget _tree(
   ExplorationSession session, {
   ValueChanged<List<int>>? onSelectPath,
   ValueChanged<List<int>>? onDeleteBranch,
-  VoidCallback? onClearExploration,
 }) => ExplorationMoveTree(
   session: session,
   onSelectPath: onSelectPath ?? (_) {},
-  onSelectBranch: (_) {},
   onDeleteBranch: onDeleteBranch,
-  onClearExploration: onClearExploration,
 );

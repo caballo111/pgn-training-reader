@@ -47,6 +47,9 @@ void main() {
       await original.customStatement(
         "INSERT INTO cycle_item_completions (cycle_id, training_set_item_id, completed_at_micros) VALUES ('cycle', 'item-0', 42)",
       );
+      await original.customStatement(
+        'ALTER TABLE pgn_sources DROP COLUMN solution_marker',
+      );
       await original.customStatement('PRAGMA user_version = 5');
       await original.close();
 

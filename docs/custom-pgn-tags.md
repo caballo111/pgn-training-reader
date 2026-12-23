@@ -19,8 +19,10 @@ Without `X-ContentType`, a `SetUp "1"` plus `FEN` block is inferred as Puzzle;
 ordinary games are inferred as Text. Inference is shown and can be overridden
 in the index without rewriting the PGN. Unsupported variants remain unsupported.
 
-A standalone `✔` token in a move comment is the implemented Key Moves endpoint,
-for example `1. e4 {✔}`. It applies only to the accepted branch. All Moves
+A standalone solution sign in a move comment is the implemented Key Moves
+endpoint, for example `1. e4 {✔}`. The sign is `✔` unless the import sets
+another one. It applies only to the accepted branch, and it separates answers
+from side lines: see the [training model](training-model.md). All Moves
 continues to the authored leaf; Key Moves falls back to the leaf for an unmarked
 branch. A marked opponent move requires prediction before Key Moves credit.
 Completion policy and reading intent are app settings, not implemented PGN tags.

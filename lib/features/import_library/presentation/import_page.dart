@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../domain/chess_content/solution_marker.dart';
+import '../../../shared/presentation/solution_sign_field.dart';
 import '../application/import_controller.dart';
 import '../application/import_recovery.dart';
 import 'import_progress.dart';
@@ -61,6 +63,8 @@ final class ImportPage extends StatelessWidget {
           onSelect: select,
           isRelinking: relinkSourceId != null || reindexSourceId != null,
           relinkSourceName: reindexSourceName ?? relinkSourceName,
+          solutionMarker: controller.solutionMarker,
+          onSolutionMarkerChanged: (value) => controller.solutionMarker = value,
           onCancel: controller.cancel,
           onResume: controller.resume,
           onReset: controller.reset,
@@ -76,6 +80,8 @@ final class _ImportContent extends StatelessWidget {
     required this.onSelect,
     required this.isRelinking,
     required this.relinkSourceName,
+    required this.solutionMarker,
+    required this.onSolutionMarkerChanged,
     required this.onCancel,
     required this.onResume,
     required this.onReset,
@@ -85,6 +91,8 @@ final class _ImportContent extends StatelessWidget {
   final VoidCallback onSelect;
   final bool isRelinking;
   final String? relinkSourceName;
+  final String solutionMarker;
+  final ValueChanged<String> onSolutionMarkerChanged;
   final VoidCallback onCancel;
   final VoidCallback onResume;
   final VoidCallback onReset;
@@ -183,8 +191,20 @@ final class _ImportContent extends StatelessWidget {
                     state.status == ImportStatus.cancelled) ...[
                   const SizedBox.shrink(),
                 ] else ...[
+                  if (!isRelinking && !isBusy) ...[
+                    SolutionSignField(
+                      initialValue: solutionMarker,
+                      onChanged: onSolutionMarkerChanged,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   FilledButton.icon(
-                    onPressed: isBusy ? null : onSelect,
+                    onPressed:
+                        isBusy ||
+                            (!isRelinking &&
+                                solutionMarkerError(solutionMarker) != null)
+                        ? null
+                        : onSelect,
                     icon: const Icon(Icons.folder_open),
                     label: Text(
                       isBusy

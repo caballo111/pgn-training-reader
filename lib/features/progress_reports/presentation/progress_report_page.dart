@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../domain/training/cycle.dart';
+import '../../../domain/training/lifecycle_status.dart';
+import '../../training_session/application/cycle_summary.dart';
+import '../../training_session/presentation/cycle_complete_view.dart';
 import '../application/progress_report_controller.dart';
 import 'cycle_comparison_view.dart';
 import 'daily_sessions_view.dart';
@@ -69,6 +72,17 @@ final class _ProgressReportPageState extends State<ProgressReportPage> {
               selectedCycleId: state.selectedCycleId!,
               onSelected: widget.controller.selectCycle,
             ),
+            if (state.cycleSummary case final cycleSummary?) ...[
+              const SizedBox(height: 12),
+              Text(
+                _summaryCaption(selectedCycle, cycleSummary),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              CycleSummaryDetails(summary: cycleSummary),
+            ],
             const SizedBox(height: 16),
             _MetricCard(
               title: 'Cycle results',
@@ -164,6 +178,23 @@ final class _CycleSelector extends StatelessWidget {
       if (id != null) onSelected(id);
     },
   );
+}
+
+String _summaryCaption(Cycle cycle, CycleCompleteSummary summary) {
+  final status = switch (cycle.status) {
+    CycleStatus.pending => 'Not started',
+    CycleStatus.active => 'In progress',
+    CycleStatus.completed => 'Complete',
+    CycleStatus.stopped => 'Stopped early',
+  };
+  final previous = summary.previousNumber;
+  if (previous == null) return status;
+  final shared = summary.sharedCurrent?.attemptedCount;
+  final scope = shared == null
+      ? ''
+      : ' on the $shared ${shared == 1 ? 'puzzle' : 'puzzles'} '
+            'finished in both';
+  return '$status · compared with cycle $previous$scope';
 }
 
 String _cycleLabel(Cycle cycle, int index) {

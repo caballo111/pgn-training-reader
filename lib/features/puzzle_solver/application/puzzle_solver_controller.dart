@@ -181,7 +181,7 @@ final class PuzzleSolverController {
       canInteract &&
       _evaluation!.sideToMove != _learner &&
       _policy == PuzzleCompletionPolicy.keyMoves &&
-      _choices.any(isCompletionMarker);
+      _choices.any((node) => isCompletionMarker(node, _puzzle!.solutionMarker));
 
   Future<PuzzlePresentationState> initialize({
     required ChessContent puzzle,
@@ -204,7 +204,7 @@ final class PuzzleSolverController {
         : data?['policy'] != null
         ? PuzzleCompletionPolicy.values.byName(data!['policy'] as String)
         : completionPolicy ??
-              (hasCompletionMarker(puzzle.rootMoves)
+              (hasCompletionMarker(puzzle.rootMoves, puzzle.solutionMarker)
                   ? PuzzleCompletionPolicy.keyMoves
                   : PuzzleCompletionPolicy.allMoves);
     _entries = data?['entries'] != null
@@ -344,7 +344,13 @@ final class PuzzleSolverController {
     if (move == null || move is! chess.NormalMove) {
       throw FormatException('Invalid UCI move.');
     }
-    final node = _choices.where((node) => node.uci == uci).firstOrNull;
+    final choices = _choices;
+    final node = choices.where((node) => node.uci == uci).firstOrNull;
+    if (node != null &&
+        isUnmarkedSideLine(choices, node, _puzzle!.solutionMarker)) {
+      await _rejectSideLine();
+      return;
+    }
     final accepted = position.isLegal(move) && node != null;
     final nextPosition = accepted
         ? position.play(move) as chess.Chess
@@ -392,7 +398,7 @@ final class PuzzleSolverController {
         accepted &&
         (node.children.isEmpty ||
             (_policy == PuzzleCompletionPolicy.keyMoves &&
-                isCompletionMarker(node)));
+                isCompletionMarker(node, _puzzle!.solutionMarker)));
     final feedback = accepted ? null : 'Incorrect — you can keep trying.';
     PuzzleAttempt attempt = _attempt!;
     List<AttemptMove> moves = _moves;
@@ -464,6 +470,18 @@ final class PuzzleSolverController {
     _hintSquare = null;
     _feedback = feedback;
     _evaluation = _snapshot(attempt, nextPosition, moves);
+    _publish();
+  }
+
+  /// Keeps the position and score: the book mentions the move, but it is not
+  /// the answer, so the learner simply tries again.
+  Future<void> _rejectSideLine() async {
+    const feedback =
+        'The book mentions that move, but it is not its answer. '
+        'Try again — this does not count as a mistake.';
+    await _save(_data(feedback: feedback));
+    _feedback = feedback;
+    _rejectedMove = null;
     _publish();
   }
 
@@ -662,7 +680,7 @@ final class PuzzleSolverController {
     var marked = false;
     for (final entry in accepted) {
       final node = choices.where((node) => node.uci == entry.uci).first;
-      marked |= isCompletionMarker(node);
+      marked |= isCompletionMarker(node, _puzzle!.solutionMarker);
       choices = node.children;
     }
     final state = PuzzlePresentationState.fromDomain(

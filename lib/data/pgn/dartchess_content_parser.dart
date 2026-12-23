@@ -45,7 +45,7 @@ final class DartchessContentParser {
           inferredClassification ?? !game.headers.containsKey('X-ContentType');
       // Dartchess normalizes several null-move spellings to `--`. Check the
       // original movetext too: only the observed Z0 and -- instructional
-      // exports qualify, never null moves inside games or variations.
+      // exports qualify as placeholders. Null moves elsewhere: see [_nodes].
       final movetext = pgn
           .replaceAll(RegExp(r'^\s*\[.*\]\s*$', multiLine: true), '')
           .replaceAll(RegExp(r'\{[^}]*\}', dotAll: true), '')
@@ -177,7 +177,13 @@ final class DartchessContentParser {
     }
   }
 
+  /// Converts authored moves, keeping every retained line at full length.
+  ///
+  /// A null move cannot become a [MoveNode]. Cutting its line short would leave
+  /// a new endpoint that puzzle scoring accepts as a completed answer, so the
+  /// innermost variation whose own line passes is kept as text instead.
   List<MoveNode> _nodes(List<PgnChildNode<PgnNodeData>> roots, Position start) {
+    // Lines containing a null move have no entry here.
     final converted = <PgnChildNode<PgnNodeData>, MoveNode>{};
     final pending = <(PgnChildNode<PgnNodeData>, Position, bool)>[];
     for (final root in roots.reversed) {
@@ -185,19 +191,21 @@ final class DartchessContentParser {
     }
     while (pending.isNotEmpty) {
       final (child, before, expanded) = pending.removeLast();
-      final move = before.parseSan(child.data.san);
-      if (move == null) {
-        throw const PgnFailure(
-          code: 'pgn_illegal_authored_move',
-          message: 'The selected PGN block contains a move that cannot be read safely.',
-        );
-      }
-      final after = before.play(move);
+      final isNullMove = child.data.san == _nullMove;
+      final move = isNullMove ? null : before.parseSan(child.data.san);
+      // Passing while in check is as illegal as any other unreadable move.
+      if (isNullMove ? before.isCheck : move == null) throw _illegalMove;
+      final after = move == null ? _pass(before) : before.play(move);
       if (!expanded) {
         pending.add((child, before, true));
         for (final next in child.children.reversed) {
           pending.add((next, after, false));
         }
+        continue;
+      }
+      if (move == null ||
+          (child.children.isNotEmpty &&
+              !converted.containsKey(child.children.first))) {
         continue;
       }
       converted[child] = MoveNode(
@@ -208,11 +216,119 @@ final class DartchessContentParser {
         startingComments: child.data.startingComments ?? const [],
         comments: child.data.comments ?? const [],
         nags: child.data.nags ?? const [],
-        children: child.children
-            .map((next) => converted[next]!)
-            .toList(growable: false),
+        children: _alternatives(child.children, converted, after),
       );
     }
-    return roots.map((root) => converted[root]!).toList(growable: false);
+    if (roots.isNotEmpty && !converted.containsKey(roots.first)) {
+      throw _illegalMove;
+    }
+    return _alternatives(roots, converted, start);
   }
+
+  static const _nullMove = '--';
+
+  static const _illegalMove = PgnFailure(
+    code: 'pgn_illegal_authored_move',
+    message:
+        'The selected PGN block contains a move that cannot be read safely.',
+  );
+
+  Position _pass(Position position) => position.copyWith(
+    turn: position.turn.opposite,
+    epSquare: null,
+    halfmoves: position.halfmoves + 1,
+    fullmoves: position.fullmoves + (position.turn == Side.black ? 1 : 0),
+  );
+
+  /// Returns the converted [siblings], whose first entry must be converted.
+  ///
+  /// Unconverted variations become starting comments of that first entry, the
+  /// move they replace. They must not be ordinary comments: a solution sign
+  /// quoted from the variation would then mark that move as the answer.
+  List<MoveNode> _alternatives(
+    List<PgnChildNode<PgnNodeData>> siblings,
+    Map<PgnChildNode<PgnNodeData>, MoveNode> converted,
+    Position before,
+  ) {
+    final nodes = [for (final sibling in siblings) ?converted[sibling]];
+    if (nodes.length == siblings.length) return nodes;
+    final first = nodes.first;
+    nodes[0] = MoveNode(
+      san: first.san,
+      uci: first.uci,
+      fenBefore: first.fenBefore,
+      fenAfter: first.fenAfter,
+      startingComments: [
+        ...first.startingComments,
+        for (final sibling in siblings)
+          if (!converted.containsKey(sibling))
+            '(${_lineText(sibling, before.fullmoves, before.turn)})',
+      ],
+      comments: first.comments,
+      nags: first.nags,
+      children: first.children,
+    );
+    return nodes;
+  }
+
+  /// Writes a variation as text. Recursion is bounded by the nesting limit.
+  String _lineText(
+    PgnChildNode<PgnNodeData> root,
+    int moveNumber,
+    Side sideToMove,
+  ) {
+    final text = StringBuffer();
+    var numberNeeded = true;
+
+    void write(String part) {
+      if (text.isNotEmpty && !RegExp(r'^[,.;:]').hasMatch(part)) {
+        text.write(' ');
+      }
+      text.write(part);
+    }
+
+    void writeComments(List<String>? comments) {
+      for (final comment in comments ?? const <String>[]) {
+        if (comment.trim().isEmpty) continue;
+        write(comment.trim());
+        numberNeeded = true;
+      }
+    }
+
+    var node = root;
+    var variations = const Iterable<PgnChildNode<PgnNodeData>>.empty();
+    while (true) {
+      writeComments(node.data.startingComments);
+      if (sideToMove == Side.white) {
+        write('$moveNumber.');
+      } else if (numberNeeded) {
+        write('$moveNumber...');
+      }
+      numberNeeded = false;
+      write(
+        '${node.data.san}'
+        '${(node.data.nags ?? const <int>[]).map(_nagText).join()}',
+      );
+      writeComments(node.data.comments);
+      for (final variation in variations) {
+        write('(${_lineText(variation, moveNumber, sideToMove)})');
+        numberNeeded = true;
+      }
+      if (node.children.isEmpty) return text.toString();
+      if (sideToMove == Side.black) moveNumber++;
+      sideToMove = sideToMove.opposite;
+      variations = node.children.skip(1);
+      node = node.children.first;
+    }
+  }
+
+  static String _nagText(int nag) => switch (nag) {
+    1 => '!',
+    2 => '?',
+    3 => '!!',
+    4 => '??',
+    5 => '!?',
+    6 => '?!',
+    _ => ' \$$nag',
+  };
 }

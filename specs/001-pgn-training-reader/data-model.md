@@ -12,7 +12,7 @@ Timestamps are wall-clock instants for history; `studyDay` is the calendar day u
 
 ### `PgnSource`
 
-**Identity/fields:** `id`, `displayName`, `accessMode` (`ManagedCopy` or `ExternalReference`), exactly one opaque `managedPath` or `externalReference`, optional `sizeBytes`, `modifiedAt`, `fingerprint`, positive `scannerVersion`, `importState`, nonnegative `safeCheckpoint`, `createdAt`, `updatedAt`.
+**Identity/fields:** `id`, `displayName`, `accessMode` (`ManagedCopy` or `ExternalReference`), exactly one opaque `managedPath` or `externalReference`, optional `sizeBytes`, `modifiedAt`, `fingerprint`, positive `scannerVersion`, `importState`, nonnegative `safeCheckpoint`, `solutionMarker` (default `✔`, empty for none, at most 16 characters without whitespace or braces), `createdAt`, `updatedAt`.
 
 **Invariants/relationships:** the chosen reference must match the access mode; size and checkpoint are nonnegative. A source owns indexed blocks and import jobs. Fingerprint plus scanner version determines whether source byte locators remain valid. Missing/changed source disables dependent reads pending relink or re-index, without invalidating training history.
 
@@ -132,7 +132,7 @@ Per-book preference with values `read` and `solve`. `Read` opens puzzle content 
 
 ### Puzzle completion policy and branch marker
 
-`PuzzleCompletionPolicy` is `keyMoves` or `allMoves`, selected per standalone solve interaction or per cycle. A cycle persists its selected policy before puzzle training and freezes it thereafter. A key-move marker is the standalone token `✔` in a move comment (token boundaries are whitespace or comment boundaries). Under `keyMoves`, a marker awards credit only when reached on the accepted branch. If that branch has no marker, completion falls back to that branch's endpoint even if another variation contains a marker. `allMoves` ignores markers and completes only at an authored terminal node. Ordinary opponent moves automatically follow the first authored child. If an opponent's available reply is marked for key-move credit, the learner must predict that reply; it is not played automatically. Existing cycles with no policy snapshot use `allMoves` for legacy behavior.
+`PuzzleCompletionPolicy` is `keyMoves` or `allMoves`, selected per standalone solve interaction or per cycle. A cycle persists its selected policy before puzzle training and freezes it thereafter. A key-move marker is the source's `solutionMarker` as a standalone token in a move comment (token boundaries are whitespace or comment boundaries; closing punctuation may follow). Under `keyMoves`, a marker awards credit only when reached on the accepted branch. If that branch has no marker, completion falls back to that branch's endpoint even if another variation contains a marker. `allMoves` ignores markers and completes only at an authored terminal node. Ordinary opponent moves automatically follow the first authored child. If an opponent's available reply is marked for key-move credit, the learner must predict that reply; it is not played automatically. Existing cycles with no policy snapshot use `allMoves` for legacy behavior.
 
 **Lifecycle/retention/deletion:** recompute as required; discard freely. Recalculate after explicit transactional corrections to source history.
 

@@ -167,7 +167,14 @@ void main() {
       );
       expect(workspace.origin.authoredMoves, ['e2e4']);
       expect(workspace.origin.authoredPath, [0]);
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey<String>('engine-toggle')),
+            )
+            .isSelected,
+        isFalse,
+      );
       expect(key.currentState!.isExploring, isTrue);
       await tester.tap(find.byTooltip('Return to review'));
       await tester.pumpAndSettle();
@@ -218,9 +225,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Solution revealed'), findsOneWidget);
-      expect(find.text('Review solution'), findsOneWidget);
-      await tester.tap(find.text('Review my tries'));
-      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Explore after d4'));
       await tester.tap(find.text('Explore after d4'));
       await tester.pumpAndSettle();

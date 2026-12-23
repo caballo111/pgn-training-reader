@@ -395,37 +395,42 @@ void main() {
         ),
       );
 
+      // Hint is the most used solving action, so it takes the first labelled
+      // slot; the mode switch takes the second and Reset moves to the menu.
       for (final tooltip in [
         'Previous block',
+        'Hint',
         'Switch to read mode',
-        'Reset board',
         'Next block',
         'More board actions',
       ]) {
         expect(find.byTooltip(tooltip), findsOneWidget);
       }
       expect(find.byTooltip('Analyze position'), findsNothing);
-      expect(find.text('Hint'), findsNothing);
+      expect(find.byTooltip('Reset board'), findsNothing);
 
       await tester.tap(find.byTooltip('Previous block'));
       await tester.tap(find.byTooltip('Switch to read mode'));
-      await tester.tap(find.byTooltip('Reset board'));
       await tester.tap(find.byTooltip('Next block'));
-      expect((previous, toggled, reset, next), (1, 1, 1, 1));
+      expect((previous, toggled, reset, next), (1, 1, 0, 1));
 
       await tester.tap(find.byTooltip('More board actions'));
       await tester.pumpAndSettle();
       for (final label in [
+        'Reset board',
         'Flip board',
         'Compact board',
-        'Hint',
         'Show solution',
         'Pause',
         'Skip puzzle',
       ]) {
         expect(find.text(label), findsOneWidget);
       }
-      expect(find.text('Reset board'), findsNothing);
+      await tester.tap(find.text('Reset board'));
+      await tester.pumpAndSettle();
+      expect(reset, 1);
+      await tester.tap(find.byTooltip('More board actions'));
+      await tester.pumpAndSettle();
       expect(find.text('Secret solution comment'), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

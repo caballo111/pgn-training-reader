@@ -118,11 +118,13 @@ final class DriftChessContentRepository implements ChessContentRepository {
         message: 'The selected PGN block cannot be decoded.',
       );
     }
-    return parser.parse(
-      pgn,
-      contentType: block.contentType,
-      inferredClassification: block.inferredClassification,
-    );
+    return parser
+        .parse(
+          pgn,
+          contentType: block.contentType,
+          inferredClassification: block.inferredClassification,
+        )
+        .withSolutionMarker(source.solutionMarker);
   }
 
   OpaqueSourceReference _referenceFor(PgnSource source) {
@@ -164,6 +166,7 @@ final class DriftChessContentRepository implements ChessContentRepository {
     scannerVersion: source.scannerVersion,
     importState: importState,
     safeCheckpoint: source.safeCheckpoint,
+    solutionMarker: source.solutionMarker,
     createdAt: source.createdAt,
     updatedAt: DateTime.now().toUtc(),
   );

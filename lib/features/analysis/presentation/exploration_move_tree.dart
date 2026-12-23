@@ -1,33 +1,43 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:dartchess/dartchess.dart' as chess;
 import 'package:flutter/material.dart';
 
 import '../../../domain/analysis/exploration_session.dart';
 
-/// Move navigation for the learner-owned tree. Authored moves are excluded;
-/// the tree always starts at the workspace's captured origin.
+/// The learner's own moves as flowing notation, the way a book prints them.
+///
+/// The first line tried reads as running text and the others are indented
+/// below it. Only the move on the board is marked; moves off the selected line
+/// are muted. Tapping a move goes there and a long press deletes from it.
+/// Authored moves are excluded: the tree starts at the captured origin.
 final class ExplorationMoveTree extends StatefulWidget {
   const ExplorationMoveTree({
     required this.session,
     required this.onSelectPath,
-    required this.onSelectBranch,
     this.onDeleteBranch,
-    this.onClearExploration,
     super.key,
   });
 
   final ExplorationSession session;
   final ValueChanged<List<int>> onSelectPath;
-  final ValueChanged<int> onSelectBranch;
   final ValueChanged<List<int>>? onDeleteBranch;
-  final VoidCallback? onClearExploration;
 
   @override
   State<ExplorationMoveTree> createState() => _ExplorationMoveTreeState();
 }
 
+/// The numbered name of the move that led to the session's position, such as
+/// `2... Nc6`, or null at the origin.
+String? currentExplorationMoveLabel(ExplorationSession session) {
+  if (session.currentPath.isEmpty) return null;
+  return _name(session.previous().position, session.activeLine.last).numbered;
+}
+
 final class _ExplorationMoveTreeState extends State<ExplorationMoveTree> {
+  static const _maxIndents = 4;
+
   final GlobalKey _currentMoveKey = GlobalKey();
 
   @override
@@ -53,234 +63,197 @@ final class _ExplorationMoveTreeState extends State<ExplorationMoveTree> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final selectedLine = session.selectedLine;
-    final notation = _notation(session, selectedLine);
-    final selectedPath = session.selectedPath;
-    final variations = <Widget>[];
-
-    for (var depth = 0; depth < selectedLine.length; depth++) {
-      final siblings = _siblingsAtDepth(session, depth);
-      if (siblings.length > 1) {
-        variations.add(
-          _variationRow(
-            session: session,
-            depth: depth,
-            siblings: siblings,
-            position: notation.positions[depth],
-            parentLabel: depth == 0
-                ? 'the exploration origin'
-                : notation.labels[depth - 1],
-          ),
-        );
-      }
-    }
-
-    final atCursor = _siblingsAtDepth(session, session.currentPath.length);
-    if (session.currentPath.length >= selectedLine.length &&
-        atCursor.isNotEmpty &&
-        atCursor.length == 1) {
-      variations.add(
-        _variationRow(
-          session: session,
-          depth: session.currentPath.length,
-          siblings: atCursor,
-          position: session.position,
-          parentLabel: session.currentPath.isEmpty
-              ? 'the exploration origin'
-              : notation.labels[session.currentPath.length - 1],
-        ),
+    if (session.root.isEmpty) {
+      return Text(
+        'Play a move on the board to explore it.',
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       );
     }
+    final origin = session.first().position;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      label: 'Your moves',
+      child: _line(_readLine(session.root, 0, const [], origin), [
+        for (var index = 1; index < session.root.length; index++)
+          _readLine(session.root, index, const [], origin),
+      ], 0),
+    );
+  }
 
+  Widget _line(_Line line, List<_Line> alternatives, int indents) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Your exploration',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        if (selectedLine.any((node) => node.engineOrigin))
-          Row(
-            children: [
-              const Icon(Icons.memory, size: 14),
-              const SizedBox(width: 4),
-              Text(
-                'Engine suggestion',
-                style: Theme.of(context).textTheme.labelSmall,
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (var index = 0; index < line.moves.length; index++)
+              _move(
+                line.moves[index],
+                startsEngineMoves:
+                    line.moves[index].engineOrigin &&
+                    (index == 0 || !line.moves[index - 1].engineOrigin),
               ),
-            ],
-          ),
-        const SizedBox(height: 8),
-        if (selectedLine.isEmpty)
-          const Text('No personal moves yet. Play a legal move to begin.')
-        else
-          Wrap(
-            spacing: 4,
-            runSpacing: 2,
-            children: [
-              for (var index = 0; index < selectedLine.length; index++)
-                KeyedSubtree(
-                  key: index == session.currentPath.length - 1
-                      ? _currentMoveKey
-                      : null,
-                  child: _MoveChip(
-                    label: notation.labels[index],
-                    tooltip:
-                        'Go to personal move ${index + 1}, ${notation.labels[index]}',
-                    selected: index == session.currentPath.length - 1,
-                    engineOrigin: selectedLine[index].engineOrigin,
-                    onPressed: () => widget.onSelectPath(
-                      selectedPath.take(index + 1).toList(),
-                    ),
-                  ),
+          ],
+        ),
+        for (final variation in [...alternatives, ...line.variations])
+          Container(
+            margin: EdgeInsetsDirectional.only(
+              start: indents < _maxIndents ? 8 : 0,
+            ),
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
                 ),
-            ],
-          ),
-        if (variations.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          ...variations,
-        ],
-        if (widget.onDeleteBranch != null && session.currentPath.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const ValueKey('delete-from-current-move'),
-              onPressed: () =>
-                  widget.onDeleteBranch!(session.currentPath.toList()),
-              icon: const Icon(Icons.delete_outline, size: 18),
-              label: Text(
-                'Delete from ${notation.labels[session.currentPath.length - 1]}',
               ),
             ),
-          ),
-        if (widget.onClearExploration != null && session.root.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const ValueKey('clear-exploration'),
-              onPressed: widget.onClearExploration,
-              icon: const Icon(Icons.restart_alt, size: 18),
-              label: const Text('Clear exploration'),
+            child: _line(
+              variation,
+              const [],
+              math.min(indents + 1, _maxIndents),
             ),
           ),
       ],
     );
   }
 
-  Widget _variationRow({
-    required ExplorationSession session,
-    required int depth,
-    required List<ExplorationMoveNode> siblings,
-    required chess.Chess position,
-    required String parentLabel,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Variations after $parentLabel',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: 2),
-          Wrap(
-            spacing: 4,
-            runSpacing: 2,
+  Widget _move(_Move move, {required bool startsEngineMoves}) {
+    final theme = Theme.of(context);
+    final session = widget.session;
+    final current = _samePath(move.path, session.currentPath);
+    final onSelectedLine =
+        move.path.length <= session.selectedPath.length &&
+        _samePath(move.path, session.selectedPath.sublist(0, move.path.length));
+    final color = current
+        ? theme.colorScheme.onSecondaryContainer
+        : onSelectedLine
+        ? theme.colorScheme.onSurface
+        : theme.colorScheme.onSurfaceVariant;
+    final delete = widget.onDeleteBranch;
+    return Semantics(
+      key: current ? _currentMoveKey : null,
+      button: true,
+      selected: current,
+      onLongPressHint: delete == null ? null : 'delete from this move',
+      child: InkWell(
+        key: ValueKey<String>('exploration-move-${move.path.join('.')}'),
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => widget.onSelectPath(move.path),
+        onLongPress: delete == null ? null : () => delete(move.path),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          decoration: current
+              ? BoxDecoration(
+                  color: theme.colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(6),
+                )
+              : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (var index = 0; index < siblings.length; index++)
-                _VariationChoice(
-                  label: _san(position, siblings[index]),
-                  parentLabel: parentLabel,
-                  selected:
-                      depth < session.selectedPath.length &&
-                      session.selectedPath[depth] == index,
-                  engineOrigin: siblings[index].engineOrigin,
-                  onPressed: () {
-                    if (depth == session.currentPath.length) {
-                      widget.onSelectBranch(index);
-                    } else {
-                      widget.onSelectPath([
-                        ...session.selectedPath.take(depth),
-                        index,
-                      ]);
-                    }
-                  },
-                  onDelete: widget.onDeleteBranch == null
-                      ? null
-                      : () => widget.onDeleteBranch!([
-                          ...session.selectedPath.take(depth),
-                          index,
-                        ]),
+              if (startsEngineMoves) ...[
+                Icon(Icons.memory, size: 14, color: color),
+                const SizedBox(width: 2),
+              ],
+              Text(
+                move.text,
+                semanticsLabel: move.engineOrigin
+                    ? '${move.numbered}, from engine'
+                    : move.numbered,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: color,
+                  fontWeight: current ? FontWeight.w600 : null,
                 ),
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-final class _MoveNotation {
-  const _MoveNotation(this.labels, this.positions);
+final class _Move {
+  const _Move({
+    required this.text,
+    required this.numbered,
+    required this.path,
+    required this.engineOrigin,
+  });
 
-  final List<String> labels;
-  final List<chess.Chess> positions;
+  /// As printed: Black's moves are numbered only where a line starts.
+  final String text;
+
+  /// Always with the move number, for screen readers.
+  final String numbered;
+  final List<int> path;
+  final bool engineOrigin;
 }
 
-_MoveNotation _notation(
-  ExplorationSession session,
-  List<ExplorationMoveNode> line,
+/// A run of moves, and the lines that leave it after its first move.
+final class _Line {
+  const _Line(this.moves, this.variations);
+
+  final List<_Move> moves;
+  final List<_Line> variations;
+}
+
+_Line _readLine(
+  List<ExplorationMoveNode> siblings,
+  int start,
+  List<int> parent,
+  chess.Chess position,
 ) {
-  var position = _originPosition(session.origin);
-  for (final uci in session.origin.authoredMoves) {
-    final move = chess.Move.parse(uci);
-    if (move == null || !position.isLegal(move)) {
-      return _MoveNotation(
-        line.map((node) => node.uci).toList(growable: false),
-        List<chess.Chess>.filled(line.length, position),
-      );
+  final moves = <_Move>[];
+  final variations = <_Line>[];
+  var path = parent;
+  var nodes = siblings;
+  var index = start;
+  while (index < nodes.length) {
+    final node = nodes[index];
+    final name = _name(position, node);
+    if (moves.isNotEmpty) {
+      for (var other = 1; other < nodes.length; other++) {
+        variations.add(_readLine(nodes, other, path, position));
+      }
     }
-    position = position.play(move) as chess.Chess;
-  }
-  final labels = <String>[];
-  final positions = <chess.Chess>[];
-  for (final node in line) {
-    positions.add(position);
+    path = [...path, index];
+    moves.add(
+      _Move(
+        text: moves.isEmpty || position.turn == chess.Side.white
+            ? name.numbered
+            : name.san,
+        numbered: name.numbered,
+        path: path,
+        engineOrigin: node.engineOrigin,
+      ),
+    );
     final move = chess.Move.parse(node.uci);
-    if (move == null || !position.isLegal(move)) {
-      labels.add(node.uci);
-      continue;
+    if (move != null && position.isLegal(move)) {
+      position = position.play(move) as chess.Chess;
     }
-    final moveNumber = position.fullmoves;
-    final moveSuffix = position.turn == chess.Side.white ? '.' : '...';
-    labels.add('$moveNumber$moveSuffix ${position.makeSan(move).$2}');
-    position = position.play(move) as chess.Chess;
+    nodes = node.children;
+    index = 0;
   }
-  return _MoveNotation(labels, positions);
+  return _Line(moves, variations);
 }
 
-List<ExplorationMoveNode> _siblingsAtDepth(
-  ExplorationSession session,
-  int depth,
+({String san, String numbered}) _name(
+  chess.Chess position,
+  ExplorationMoveNode node,
 ) {
-  var siblings = session.root;
-  for (var index = 0; index < depth; index++) {
-    siblings = siblings[session.selectedPath[index]].children;
-  }
-  return siblings;
-}
-
-String _san(chess.Chess position, ExplorationMoveNode node) {
   final move = chess.Move.parse(node.uci);
-  if (move == null || !position.isLegal(move)) return node.uci;
-  return position.makeSan(move).$2;
+  if (move == null || !position.isLegal(move)) {
+    return (san: node.uci, numbered: node.uci);
+  }
+  final san = position.makeSan(move).$2;
+  final dots = position.turn == chess.Side.white ? '.' : '...';
+  return (san: san, numbered: '${position.fullmoves}$dots $san');
 }
-
-chess.Chess _originPosition(ExplorationOrigin origin) => chess.Chess.fromSetup(
-  chess.Setup.parseFen(origin.startingFen),
-  ignoreImpossibleCheck: true,
-);
 
 bool _samePath(List<int> first, List<int> second) {
   if (first.length != second.length) return false;
@@ -288,127 +261,4 @@ bool _samePath(List<int> first, List<int> second) {
     if (first[index] != second[index]) return false;
   }
   return true;
-}
-
-final class _VariationChoice extends StatelessWidget {
-  const _VariationChoice({
-    required this.label,
-    required this.parentLabel,
-    required this.selected,
-    required this.engineOrigin,
-    required this.onPressed,
-    required this.onDelete,
-  });
-
-  final String label;
-  final String parentLabel;
-  final bool selected;
-  final bool engineOrigin;
-  final VoidCallback onPressed;
-  final VoidCallback? onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final description = 'Select personal variation $label after $parentLabel';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _MoveChip(
-          label: label,
-          tooltip: engineOrigin ? '$description · From engine' : description,
-          selected: selected,
-          engineOrigin: engineOrigin,
-          onPressed: onPressed,
-        ),
-        if (onDelete != null)
-          Tooltip(
-            message: 'Delete variation $label after $parentLabel',
-            child: IconButton(
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(width: 36, height: 48),
-              padding: EdgeInsets.zero,
-              iconSize: 18,
-              onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-final class _MoveChip extends StatelessWidget {
-  const _MoveChip({
-    required this.label,
-    required this.tooltip,
-    required this.selected,
-    required this.engineOrigin,
-    required this.onPressed,
-  });
-
-  final String label;
-  final String tooltip;
-  final bool selected;
-  final bool engineOrigin;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    label: engineOrigin ? '$tooltip · From engine suggestion' : tooltip,
-    child: Tooltip(
-      message: tooltip,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(4),
-            onTap: onPressed,
-            child: Center(
-              widthFactor: 1,
-              child: Ink(
-                decoration: BoxDecoration(
-                  color: selected
-                      ? Theme.of(context).colorScheme.secondaryContainer
-                      : null,
-                  border: Border.all(
-                    color: selected
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.outline,
-                  ),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 32),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(label),
-                        if (engineOrigin) ...[
-                          const SizedBox(width: 4),
-                          Icon(
-                            Icons.memory,
-                            size: 14,
-                            semanticLabel: 'From engine suggestion',
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }

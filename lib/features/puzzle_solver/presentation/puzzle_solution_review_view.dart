@@ -7,6 +7,7 @@ import '../../../domain/analysis/analysis_engine.dart';
 import '../../../domain/analysis/exploration_repository.dart';
 import '../../../domain/analysis/exploration_session.dart';
 import '../../analysis/presentation/exploration_workspace.dart';
+import '../../../domain/training/cycle_comparison.dart';
 import '../../../domain/training/puzzle_attempt.dart';
 import '../../../domain/training/puzzle_evaluator.dart';
 import '../../../shared/chessboard/chessboard_adapter.dart';
@@ -41,6 +42,7 @@ final class PuzzleSolutionReviewView extends StatefulWidget {
     this.analysisEngineFactory,
     this.explorationEnabled = true,
     this.persistenceMessage,
+    this.previousResult,
     super.key,
   });
 
@@ -59,6 +61,9 @@ final class PuzzleSolutionReviewView extends StatefulWidget {
   /// Selected authored branch, as child indices from the root.
   /// Null restores the accepted path; an empty path restores the start.
   final List<int>? initialPath;
+
+  /// How this puzzle went in the previous cycle, shown under the result.
+  final PreviousPuzzleResult? previousResult;
   final ValueChanged<List<int>>? onPathChanged;
   final PuzzleSide? initialOrientation;
   final ValueChanged<PuzzleSide>? onOrientationChanged;
@@ -82,7 +87,6 @@ final class PuzzleSolutionReviewViewState
   List<String> _initialExplorationMoves = const [];
   List<String> _explorationComments = const [];
   bool _initialMovesAreEngine = false;
-  bool _workspaceEngineWasEnabled = false;
   PuzzleSide? _workspaceOrientation;
   bool _openingWorkspace = false;
   double _returnScroll = 0;
@@ -101,7 +105,6 @@ final class PuzzleSolutionReviewViewState
   void _restoreReview() {
     setState(() {
       _exploration = null;
-      _workspaceEngineWasEnabled = false;
       _workspaceOrientation = null;
       _initialMovesAreEngine = false;
     });
@@ -190,7 +193,6 @@ final class PuzzleSolutionReviewViewState
       _returnScroll = returnScrollAtTap;
       _initialExplorationMoves = initialMovesAtTap;
       _explorationComments = comments;
-      _workspaceEngineWasEnabled = false;
       _exploration = originAtTap;
       _initialMovesAreEngine = initialMovesAreEngine;
       _workspaceOrientation = orientationAtTap;
@@ -253,45 +255,79 @@ final class PuzzleSolutionReviewViewState
       PuzzleAttemptOutcome.abandoned => 'This attempt was left unfinished.',
       null => 'Continue reviewing the solution.',
     };
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(description),
-            const SizedBox(height: 4),
-            Wrap(
-              spacing: 8,
+    // One result line: the outcome icon, what happened and what it means.
+    // The move row and the tries list below already let you step through the
+    // solution and your tries, so the line needs no buttons of its own.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          _outcomeIndicator(context),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextButton.icon(
-                  onPressed: _returnToPlayedLine,
-                  icon: const Icon(Icons.menu_book_outlined),
-                  label: const Text('Review solution'),
-                ),
-                if (widget.presentation.rejections.isNotEmpty)
-                  TextButton.icon(
-                    onPressed: _scrollToTries,
-                    icon: const Icon(Icons.history),
-                    label: const Text('Review my tries'),
-                  ),
+                Text(label, style: Theme.of(context).textTheme.titleMedium),
+                Text(description, style: Theme.of(context).textTheme.bodySmall),
+                if (widget.previousResult case final previous?)
+                  _previousResultLine(context, previous),
               ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  void _scrollToTries() {
-    final target = _triesKey.currentContext;
-    if (target == null) return;
-    Scrollable.ensureVisible(
-      target,
-      duration: const Duration(milliseconds: 180),
-      alignment: 0.2,
+  /// Last cycle's result for this puzzle, marked better, worse or the same.
+  Widget _previousResultLine(
+    BuildContext context,
+    PreviousPuzzleResult previous,
+  ) {
+    final theme = Theme.of(context);
+    final solvedNow =
+        widget.presentation.outcome == PuzzleAttemptOutcome.passed;
+    final (mark, color, change) = solvedNow == previous.passed
+        ? ('=', theme.colorScheme.onSurfaceVariant, 'same as')
+        : solvedNow
+        ? ('▲', theme.colorScheme.primary, 'better than')
+        : ('▼', theme.colorScheme.tertiary, 'worse than');
+    final passedText = previous.wrongMoveCount == 0
+        ? 'solved it first try'
+        : 'solved it after ${previous.wrongMoveCount} wrong tries';
+    final what = switch (previous.outcome) {
+      PuzzleAttemptOutcome.passed => passedText,
+      PuzzleAttemptOutcome.assisted => 'solved it with help',
+      PuzzleAttemptOutcome.wrongMove => 'missed it',
+      PuzzleAttemptOutcome.revealed => 'looked at the solution',
+      PuzzleAttemptOutcome.skipped => 'skipped it',
+      PuzzleAttemptOutcome.timedOut => 'ran out of time',
+      PuzzleAttemptOutcome.abandoned => 'left it unfinished',
+    };
+    final seconds = previous.activeDuration.inSeconds;
+    final time =
+        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    final text = 'Last cycle you $what in $time';
+    return Semantics(
+      label: 'Last cycle',
+      value: '$text, $change last cycle',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$mark ',
+                style: TextStyle(color: color, fontWeight: FontWeight.w700),
+              ),
+              TextSpan(text: text),
+            ],
+          ),
+          style: theme.textTheme.bodySmall?.copyWith(color: color),
+        ),
+      ),
     );
   }
 
@@ -388,7 +424,6 @@ final class PuzzleSolutionReviewViewState
       _exploration = null;
       _initialExplorationMoves = const [];
       _initialMovesAreEngine = false;
-      _workspaceEngineWasEnabled = false;
       _workspaceOrientation = null;
     });
     widget.onPathChanged?.call(path);
@@ -510,7 +545,6 @@ final class PuzzleSolutionReviewViewState
             ? null
             : widget.explorationRepository,
         engineFactory: widget.analysisEngineFactory,
-        engineWasEnabled: _workspaceEngineWasEnabled,
         persistenceMessage: widget.persistenceMessage,
         orientation: _workspaceOrientation ?? _orientation,
         initialMoves: _initialExplorationMoves,
@@ -561,7 +595,6 @@ final class PuzzleSolutionReviewViewState
           children: [
             Expanded(
               child: StudyNavigationControls(
-                status: _outcomeIndicator(context),
                 onReturnToPlayedLine: _returnToPlayedLine,
                 canPrevious: _plyIndex >= 0,
                 canNext: _plyIndex + 1 < line.length,
@@ -576,6 +609,8 @@ final class PuzzleSolutionReviewViewState
           ],
         ),
         actions: StudyActionToolbar(
+          // Next exercise stays in place while it waits to be available.
+          showBlockNavigation: true,
           onPreviousBlock: widget.canAdvance ? widget.onPrevious : null,
           onToggleMode: widget.onToggleMode,
           solving: true,
@@ -585,11 +620,19 @@ final class PuzzleSolutionReviewViewState
           nextLabel:
               widget.nextLabel ??
               (widget.isFinalExercise ? 'Finish cycle' : 'Next exercise'),
+          labelNextBlock: true,
           onFlip: _flipBoard,
           onToggleBoardSize: _toggleBoardSize,
           compactBoard: _compactBoard,
-          extraMenuItems: widget.onRetry != null && widget.showRetry
-              ? [StudyMenuAction('Try again', Icons.replay, widget.onRetry!)]
+          primaryActions: widget.onRetry != null && widget.showRetry
+              ? [
+                  StudyMenuAction(
+                    'Try again',
+                    Icons.replay,
+                    widget.onRetry!,
+                    shortLabel: 'Try again',
+                  ),
+                ]
               : const [],
         ),
         details: ListView(
@@ -623,6 +666,10 @@ final class PuzzleSolutionReviewViewState
                   for (final rejection in widget.presentation.rejections)
                     ListTile(
                       key: ValueKey('rejected-try-${rejection.ordinal}'),
+                      leading: Icon(
+                        Icons.close,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                       title: Text(
                         '${_prefixForFen(rejection.fenBefore)}${rejection.san ?? rejection.uci}',
                       ),
@@ -720,6 +767,7 @@ final class PuzzleSolutionReviewViewState
     };
     final label = _outcomeLabel(widget.presentation);
     return Semantics(
+      container: true,
       label: 'Puzzle outcome',
       value: label,
       liveRegion: true,

@@ -395,8 +395,21 @@ void main() {
     expect(tapScrollOffset, greaterThan(0));
     await selectBoardAction(tester, 'Analyze position');
     await tester.pumpAndSettle();
-    expect(find.text('Exploring from 1. e4'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(
+      tester
+          .widget<ExplorationWorkspace>(find.byType(ExplorationWorkspace))
+          .origin
+          .label,
+      '1. e4',
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey<String>('engine-toggle')),
+          )
+          .isSelected,
+      isFalse,
+    );
     expect(repository.loadedOrigin?.authoredPath, [0]);
     expect(repository.loadedOrigin?.authoredMoves, ['e2e4']);
     expect(repository.loadedOrigin?.label, '1. e4');
@@ -444,6 +457,9 @@ void main() {
     await selectBoardAction(tester, 'Analyze position');
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Book context at'));
+    await tester.pumpAndSettle();
+    // The line to here sits above the book moves, so scroll to the move.
+    await tester.ensureVisible(find.text('e5'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('e5'));
     await tester.pumpAndSettle();

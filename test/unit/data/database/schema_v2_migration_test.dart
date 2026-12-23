@@ -61,6 +61,9 @@ void main() {
       'ALTER TABLE timing_segments DROP COLUMN session_id',
     );
     await original.customStatement('DROP TABLE cycle_item_completions');
+    await original.customStatement(
+      'ALTER TABLE pgn_sources DROP COLUMN solution_marker',
+    );
     await original.customStatement('PRAGMA user_version = 1');
     await original.close();
 
@@ -81,7 +84,7 @@ void main() {
     final version = await migrated
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.read<int>('user_version'), 7);
+    expect(version.read<int>('user_version'), 8);
     final completionTable = await migrated
         .customSelect(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cycle_item_completions'",
@@ -148,6 +151,9 @@ void main() {
           'ALTER TABLE pgn_blocks DROP COLUMN $column',
         );
       }
+      await original.customStatement(
+        'ALTER TABLE pgn_sources DROP COLUMN solution_marker',
+      );
       await original.customStatement('PRAGMA user_version = 2');
       await original.close();
 
@@ -165,7 +171,7 @@ void main() {
       final version = await migrated
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.read<int>('user_version'), 7);
+      expect(version.read<int>('user_version'), 8);
     },
   );
 }

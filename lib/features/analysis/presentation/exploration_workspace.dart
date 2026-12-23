@@ -8,8 +8,12 @@ import 'package:flutter/scheduler.dart';
 import '../../../domain/analysis/exploration_repository.dart';
 import '../../../domain/analysis/exploration_session.dart';
 import '../../../domain/training/puzzle_evaluator.dart';
+import '../../../shared/presentation/study_immersive_scope.dart';
 import '../../../shared/presentation/study_layout.dart';
 import 'analysis_panel.dart';
+import 'book_line_table.dart';
+import 'engine_preference.dart';
+import 'evaluation_bar.dart';
 import 'exploration_board.dart';
 import 'exploration_move_tree.dart';
 
@@ -28,7 +32,6 @@ final class ExplorationWorkspace extends StatefulWidget {
     this.initialMoveUci,
     this.initialMoves = const [],
     this.initialMovesAreEngine = false,
-    this.engineWasEnabled = false,
     this.persistenceMessage,
     this.bookContext,
     this.returnLabel = 'Return to reading',
@@ -42,7 +45,6 @@ final class ExplorationWorkspace extends StatefulWidget {
   final String? initialMoveUci;
   final List<String> initialMoves;
   final bool initialMovesAreEngine;
-  final bool engineWasEnabled;
   final String? persistenceMessage;
   final Widget? bookContext;
   final VoidCallback onReturn;
@@ -55,6 +57,17 @@ final class ExplorationWorkspace extends StatefulWidget {
 /// Public state so a parent block-navigation action can await persistence.
 final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
   ExplorationSession? _session;
+
+  /// The position on the board when it is another one of the line to the
+  /// origin: an empty session there. Playing a move from it opens that
+  /// position's own draft, so moves are kept where they branch off.
+  ExplorationSession? _lineView;
+
+  /// Whether another position's draft is being opened.
+  Future<void>? _originSwitch;
+
+  /// Moves tried at other positions of the line when nothing is saved.
+  final Map<String, ExplorationSession> _temporaryDrafts = {};
   List<String> _engineSuggestionArrows = const [];
   late PuzzleSide _orientation = widget.orientation;
   bool _loading = true;
@@ -74,10 +87,29 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
   final GlobalKey<AnalysisPanelState> _analysisKey =
       GlobalKey<AnalysisPanelState>();
 
+  /// The engine's on/off state, shown as a toggle in the header.
+  final ValueNotifier<EngineToggleState> _engineToggle =
+      ValueNotifier<EngineToggleState>((on: false, enabled: false));
+
+  /// The engine's score, shown as a bar beside the board.
+  final ValueNotifier<EngineScoreState> _engineScore =
+      ValueNotifier<EngineScoreState>((running: false, score: null));
+
   @override
   void initState() {
     super.initState();
     _loadFuture = _loadDraft();
+    _engineScore.addListener(_engineScoreChanged);
+  }
+
+  void _toggleEngine(bool on) {
+    final preference = EnginePreferenceScope.maybeOf(context);
+    if (preference != null) unawaited(preference.setEnabled(on));
+    unawaited(_analysisKey.currentState?.setEngineRequested(on));
+  }
+
+  void _engineScoreChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -85,6 +117,9 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.origin.identityKey != widget.origin.identityKey) {
       _session = null;
+      _lineView = null;
+      _originSwitch = null;
+      _temporaryDrafts.clear();
       _engineSuggestionArrows = const [];
       _loading = true;
       _loadFailed = false;
@@ -101,6 +136,8 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
   @override
   void dispose() {
     _saveDebounce?.cancel();
+    _engineToggle.dispose();
+    _engineScore.dispose();
     super.dispose();
   }
 
@@ -122,6 +159,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     final analysis = _analysisKey.currentState;
     if (analysis != null) await analysis.prepareToLeave();
     if (_loading) await _loadFuture;
+    await _originSwitch;
     if (_loadFailed) {
       return; // Unknown or unreadable data must never be replaced.
     }
@@ -202,9 +240,10 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     final positionChanged =
         previous == null ||
         previous.origin.identityKey != session.origin.identityKey ||
-        !listEquals(previous.moves, session.moves);
+        !listEquals((_lineView ?? previous).moves, session.moves);
     setState(() {
       _session = session;
+      _lineView = null;
       if (positionChanged) _engineSuggestionArrows = const [];
       _changeGeneration++;
       _dirty = widget.repository != null;
@@ -217,7 +256,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
   void _onSuggestionArrowsChanged(List<String> moves) {
     void apply() {
       if (!mounted) return;
-      final session = _session;
+      final session = _lineView ?? _session;
       final safe = <String>[];
       if (session != null && !_loadFailed && !_returning) {
         for (final uci in moves) {
@@ -255,7 +294,10 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
         if (engineMoves.length == 3) break;
       }
     }
-    if (engineMoves.isNotEmpty) return List.unmodifiable(engineMoves);
+    // With the engine on, an arrow always means its best move.
+    if (engineMoves.isNotEmpty || _engineScore.value.running) {
+      return List.unmodifiable(engineMoves);
+    }
 
     final selectedLine = session.selectedLine;
     final nextIndex = session.currentPath.length;
@@ -268,6 +310,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
                 nextIndex >= selectedLine.length ||
                 uci != selectedLine[nextIndex].uci,
           ),
+      ?_nextLineMove,
     ];
     final safe = <String>[];
     for (final uci in candidates) {
@@ -285,7 +328,15 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
 
   void _play(String uci) {
     final session = _session;
-    if (session == null || _loadFailed || _returning) return;
+    if (session == null || _blocked) return;
+    if (uci == _nextLineMove) {
+      _showLinePly(_shownPly! + 1);
+      return;
+    }
+    if (_lineView != null) {
+      _openLineDraft(_shownPly!, (session) => session.playUci(uci));
+      return;
+    }
     try {
       _undoSession = null;
       _accept(session.playUci(uci));
@@ -296,7 +347,17 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
 
   void _playSuggestedMoves(List<String> moves) {
     final current = _session;
-    if (current == null || _loadFailed || _returning) return;
+    if (current == null || _blocked) return;
+    if (_lineView != null) {
+      _openLineDraft(_shownPly!, (session) {
+        var next = session;
+        for (final move in moves) {
+          next = next.playUci(move, engineOrigin: true);
+        }
+        return next.first();
+      });
+      return;
+    }
     var session = current;
     try {
       for (final move in moves) {
@@ -318,7 +379,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
 
   void _deleteVariation(List<int> path) {
     final current = _session;
-    if (current == null || _loadFailed || _returning) return;
+    if (current == null || _blocked) return;
     _undoSession = current;
     _accept(current.deleteVariation(path));
     _offerUndo('Variation deleted');
@@ -326,7 +387,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
 
   void _clearExploration() {
     final current = _session;
-    if (current == null || current.root.isEmpty || _loadFailed || _returning) {
+    if (current == null || current.root.isEmpty || _blocked) {
       return;
     }
     _undoSession = current;
@@ -342,7 +403,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
           label: 'Undo',
           onPressed: () {
             final previous = _undoSession;
-            if (previous == null || _returning || !mounted) return;
+            if (previous == null || _blocked || !mounted) return;
             _undoSession = null;
             _accept(previous);
           },
@@ -353,8 +414,187 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
 
   void _navigate(ExplorationSession Function(ExplorationSession) transform) {
     final session = _session;
-    if (session == null || _loadFailed || _returning) return;
+    if (session == null || _blocked) return;
     _accept(transform(session));
+  }
+
+  bool get _blocked => _loadFailed || _returning || _originSwitch != null;
+
+  int get _lineLength => widget.origin.authoredMoves.length;
+
+  /// How many moves of the line are played on the board, or null once the
+  /// learner's own moves have left it.
+  int? get _shownPly {
+    final view = _lineView;
+    if (view != null) return view.origin.authoredMoves.length;
+    final session = _session;
+    if (session == null || session.currentPath.isNotEmpty) return null;
+    return session.origin.authoredMoves.length;
+  }
+
+  /// The line's own next move from the position on the board, if any.
+  String? get _nextLineMove {
+    final ply = _shownPly;
+    if (ply == null || ply >= _lineLength) return null;
+    return widget.origin.authoredMoves[ply];
+  }
+
+  ExplorationOrigin _originAtPly(int ply) {
+    final origin = widget.origin;
+    if (ply == _lineLength) return origin;
+    // A path with one index per move identifies the earlier position by
+    // itself, so this is the same draft as exploring from there directly.
+    // Otherwise the position needs a name of its own.
+    final pathMatches = origin.authoredPath.length == _lineLength;
+    return ExplorationOrigin(
+      scopeId: origin.scopeId,
+      startingFen: origin.startingFen,
+      authoredPath: pathMatches
+          ? origin.authoredPath.sublist(0, ply)
+          : origin.authoredPath,
+      authoredMoves: origin.authoredMoves.sublist(0, ply),
+      label: ply == 0
+          ? 'starting position'
+          : bookLineMoves(origin)[ply - 1].label,
+      discriminator: pathMatches
+          ? origin.discriminator
+          : '${origin.discriminator ?? 'line'}@$ply',
+    );
+  }
+
+  /// Puts the position after [ply] moves of the line on the board.
+  void _showLinePly(int ply) {
+    final session = _session;
+    if (session == null || _blocked || ply < 0 || ply > _lineLength) return;
+    if (ply == session.origin.authoredMoves.length) {
+      if (session.currentPath.isNotEmpty) {
+        _accept(session.first());
+      } else if (_lineView != null) {
+        setState(() {
+          _lineView = null;
+          _engineSuggestionArrows = const [];
+        });
+      }
+      return;
+    }
+    if (ply == _lineLength) {
+      // Back where the analysis was opened: show the moves kept there.
+      _openLineDraft(ply);
+      return;
+    }
+    if (session.currentPath.isNotEmpty) _accept(session.first());
+    setState(() {
+      _lineView = ExplorationSession.initial(origin: _originAtPly(ply));
+      _engineSuggestionArrows = const [];
+    });
+  }
+
+  /// Makes the position after [ply] moves the one being explored, then
+  /// applies [change] to the moves already kept there.
+  void _openLineDraft(
+    int ply, [
+    ExplorationSession Function(ExplorationSession)? change,
+  ]) {
+    late final Future<void> operation;
+    operation = _switchDraft(_originAtPly(ply), change).whenComplete(() {
+      if (!identical(_originSwitch, operation)) return;
+      _originSwitch = null;
+      if (mounted) setState(() {});
+    });
+    _originSwitch = operation;
+  }
+
+  Future<void> _switchDraft(
+    ExplorationOrigin origin,
+    ExplorationSession Function(ExplorationSession)? change,
+  ) async {
+    final host = widget.origin.identityKey;
+    final repository = widget.repository;
+    bool stale() => !mounted || widget.origin.identityKey != host;
+    _saveDebounce?.cancel();
+    try {
+      await _saveNow();
+    } on Object {
+      return; // The save error is on screen and the moves are still here.
+    }
+    if (stale()) return;
+    final previous = _session!;
+    final ExplorationSession opened;
+    try {
+      final loaded = repository == null
+          ? _temporaryDrafts[origin.identityKey]
+          : await repository.load(origin);
+      opened = (loaded ?? ExplorationSession.initial(origin: origin)).first();
+    } on Object catch (error) {
+      if (stale()) return;
+      setState(
+        () => _failureMessage =
+            'Could not open the moves saved at this position. '
+            'Nothing was overwritten. ${_messageFor(error)}',
+      );
+      return;
+    }
+    if (stale()) return;
+    ExplorationSession? changed;
+    String? failure;
+    try {
+      changed = change?.call(opened);
+    } on ArgumentError catch (error) {
+      failure = _messageFor(error);
+    }
+    if (repository == null) {
+      _temporaryDrafts[previous.origin.identityKey] = previous;
+    }
+    setState(() {
+      _session = opened;
+      _lineView = null;
+      _undoSession = null;
+      _changeGeneration++;
+      _dirty = false;
+      _saveFailed = false;
+      _failureMessage = failure;
+      _engineSuggestionArrows = const [];
+    });
+    if (changed != null) _accept(changed);
+  }
+
+  void _stepBack() {
+    final ply = _shownPly;
+    if (ply == null) {
+      _navigate((session) => session.previous());
+    } else {
+      _showLinePly(ply - 1);
+    }
+  }
+
+  void _stepForward() {
+    if (_lineView == null && _session!.canNext) {
+      _navigate((session) => session.next());
+    } else if (_shownPly case final ply?) {
+      _showLinePly(ply + 1);
+    }
+  }
+
+  /// To the start of the learner's own moves, then to the start of the line.
+  void _stepToFirst() {
+    if (_shownPly == null) {
+      _navigate((session) => session.first());
+    } else {
+      _showLinePly(0);
+    }
+  }
+
+  /// To the position being explored, then to the end of its moves.
+  void _stepToLast() {
+    final session = _session!;
+    final anchor = session.origin.authoredMoves.length;
+    if (_lineView != null && _shownPly! < anchor) {
+      _showLinePly(anchor);
+    } else if (_lineView == null && session.canNext) {
+      _navigate((session) => session.last());
+    } else {
+      _showLinePly(_lineLength);
+    }
   }
 
   void _scheduleSave() {
@@ -388,7 +628,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
             _pendingSaveGeneration = null;
           }
           if (!mounted ||
-              widget.origin.identityKey != originKey ||
+              _session?.origin.identityKey != originKey ||
               _changeGeneration != generation) {
             return;
           }
@@ -404,7 +644,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
             _pendingSaveGeneration = null;
           }
           if (!mounted ||
-              widget.origin.identityKey != originKey ||
+              _session?.origin.identityKey != originKey ||
               _changeGeneration != generation) {
             return;
           }
@@ -447,15 +687,21 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     }
   }
 
+  // Analysis takes the whole screen: its own header replaces the host's app
+  // bar, so there is one title and one back action.
   @override
   Widget build(BuildContext context) {
+    return StudyImmersiveRequest(
+      child: SafeArea(bottom: false, child: _buildWorkspace(context)),
+    );
+  }
+
+  Widget _buildWorkspace(BuildContext context) {
     final session = _session;
     if (_loading || session == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    final from = widget.origin.label.trim().isEmpty
-        ? 'starting position'
-        : widget.origin.label;
+    final shown = _lineView ?? session;
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -464,31 +710,71 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
       child: StudyLayout(
         compactBoard: _compactBoard,
         header: _analysisHeader(),
-        board: ExplorationBoard(
-          session: session,
-          orientation: _orientation,
-          arrows: _arrowsFor(session),
-          enabled: !_loadFailed && !_returning,
-          onMove: _play,
+        board: _boardWithEvaluation(
+          ExplorationBoard(
+            session: shown,
+            orientation: _orientation,
+            arrows: _arrowsFor(shown),
+            enabled: !_loadFailed && !_returning,
+            onMove: _play,
+          ),
         ),
-        controls: Row(children: [Expanded(child: _treeControls(session))]),
-        controlCount: 4,
+        actions: _treeControls(session),
         tools: AbsorbPointer(
           absorbing: _returning,
           child: AnalysisPanel(
             key: _analysisKey,
             startingFen: widget.origin.startingFen,
-            moves: session.moves,
+            moves: shown.moves,
             engineFactory: widget.engineFactory,
             compact: true,
+            initiallyRequested:
+                EnginePreferenceScope.maybeOf(context)?.enabled ?? false,
+            engineToggle: _engineToggle,
+            engineScore: _engineScore,
             onExploreSuggestion: _playSuggestedMoves,
             onSuggestionArrowsChanged: _onSuggestionArrowsChanged,
           ),
         ),
-        details: _details(session, from),
+        details: _details(session),
       ),
     );
   }
+
+  /// Puts the evaluation bar to the right of the board while the engine is
+  /// on. Its space is kept while the engine is off, so the board never
+  /// changes size or moves when the engine is switched.
+  Widget _boardWithEvaluation(Widget board) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 4.0;
+      final engine = _engineScore.value;
+      final hasSpace =
+          widget.engineFactory != null &&
+          constraints.maxWidth > EvaluationBar.width * 6;
+      final size = hasSpace
+          ? constraints.maxWidth - EvaluationBar.width - gap
+          : constraints.maxWidth;
+      return SizedBox(
+        height: size,
+        child: Row(
+          children: [
+            SizedBox(width: size, child: board),
+            if (hasSpace && engine.running) ...[
+              const SizedBox(width: gap),
+              SizedBox(
+                width: EvaluationBar.width,
+                height: size,
+                child: EvaluationBar(
+                  score: engine.score,
+                  orientation: _orientation,
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    },
+  );
 
   Widget _analysisHeader() => Row(
     children: [
@@ -510,100 +796,133 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
           style: Theme.of(context).textTheme.titleMedium,
         ),
       ),
-      PopupMenuButton<String>(
+      ValueListenableBuilder<EngineToggleState>(
+        valueListenable: _engineToggle,
+        builder: (context, engine, _) => Semantics(
+          label: 'Local engine analysis',
+          toggled: engine.on,
+          excludeSemantics: true,
+          child: IconButton(
+            key: const ValueKey<String>('engine-toggle'),
+            tooltip: engine.on ? 'Turn engine off' : 'Turn engine on',
+            isSelected: engine.on,
+            onPressed: engine.enabled && !_returning
+                ? () => _toggleEngine(!engine.on)
+                : null,
+            icon: const Icon(Icons.memory_outlined),
+            selectedIcon: const Icon(Icons.memory),
+          ),
+        ),
+      ),
+      PopupMenuButton<VoidCallback>(
         tooltip: 'Analysis actions',
         enabled: !_returning,
         position: PopupMenuPosition.under,
         constraints: const BoxConstraints(minWidth: 200),
-        onSelected: (action) {
-          switch (action) {
-            case 'flip':
-              setState(() {
-                _orientation = _orientation == PuzzleSide.white
-                    ? PuzzleSide.black
-                    : PuzzleSide.white;
-              });
-              break;
-            case 'compact':
-              setState(() => _compactBoard = !_compactBoard);
-              break;
-            case 'reset':
-              _navigate((session) => session.first());
-              break;
-            case 'clear':
-              _clearExploration();
-              break;
-          }
-        },
-        itemBuilder: (context) => [
-          const PopupMenuItem(
-            value: 'flip',
-            child: _AnalysisMenuLabel(
-              icon: Icons.flip_camera_android_outlined,
-              label: 'Flip board',
-            ),
-          ),
-          PopupMenuItem(
-            value: 'compact',
-            child: _AnalysisMenuLabel(
-              icon: _compactBoard ? Icons.expand : Icons.compress,
-              label: _compactBoard ? 'Expand board' : 'Compact board',
-            ),
-          ),
-          const PopupMenuItem(
-            value: 'reset',
-            key: ValueKey<String>('analysis-menu-reset'),
-            child: _AnalysisMenuLabel(
-              icon: Icons.restart_alt,
-              label: 'Reset board',
-            ),
-          ),
-          PopupMenuItem(
-            value: 'clear',
-            key: const ValueKey<String>('analysis-menu-clear'),
-            enabled:
-                !_loadFailed &&
-                !_returning &&
-                (_session?.root.isNotEmpty ?? false),
-            child: const _AnalysisMenuLabel(
-              icon: Icons.restart_alt,
-              label: 'Clear exploration',
-            ),
-          ),
-        ],
+        onSelected: (run) => run(),
+        itemBuilder: (context) => _menuItems(),
       ),
     ],
   );
 
-  Widget _treeControls(ExplorationSession session) => Wrap(
-    alignment: WrapAlignment.center,
-    children: [
-      _navigationButton(
-        tooltip: 'First personal move',
-        icon: Icons.first_page,
-        enabled: session.currentPath.isNotEmpty,
-        onPressed: () => _navigate((session) => session.first()),
+  /// Every analysis action, engine ones first while the engine is on.
+  List<PopupMenuEntry<VoidCallback>> _menuItems() {
+    final session = _session;
+    final engineActions =
+        _analysisKey.currentState?.engineActions ?? const <EngineAction>[];
+    final canEdit = session != null && !_blocked && session.root.isNotEmpty;
+    final current = canEdit && _lineView == null
+        ? currentExplorationMoveLabel(session)
+        : null;
+    return [
+      for (final action in engineActions)
+        _menuItem(action.icon, action.label, action.run),
+      if (engineActions.isNotEmpty) const PopupMenuDivider(),
+      _menuItem(
+        Icons.flip_camera_android_outlined,
+        'Flip board',
+        () => setState(() {
+          _orientation = _orientation == PuzzleSide.white
+              ? PuzzleSide.black
+              : PuzzleSide.white;
+        }),
       ),
-      _navigationButton(
-        tooltip: 'Previous personal move',
-        icon: Icons.chevron_left,
-        enabled: session.canPrevious,
-        onPressed: () => _navigate((session) => session.previous()),
+      _menuItem(
+        _compactBoard ? Icons.expand : Icons.compress,
+        _compactBoard ? 'Expand board' : 'Compact board',
+        () => setState(() => _compactBoard = !_compactBoard),
       ),
-      _navigationButton(
-        tooltip: 'Next personal move',
-        icon: Icons.chevron_right,
-        enabled: session.canNext,
-        onPressed: () => _navigate((session) => session.next()),
+      _menuItem(
+        Icons.restart_alt,
+        'Reset board',
+        () => _showLinePly(_lineLength),
+        key: 'analysis-menu-reset',
       ),
-      _navigationButton(
-        tooltip: 'Last personal move',
-        icon: Icons.last_page,
-        enabled: session.canNext,
-        onPressed: () => _navigate((session) => session.last()),
+      const PopupMenuDivider(),
+      if (current != null)
+        _menuItem(
+          Icons.delete_outline,
+          'Delete from $current',
+          () => _deleteVariation(session!.currentPath),
+          key: 'analysis-menu-delete',
+        ),
+      _menuItem(
+        Icons.delete_sweep_outlined,
+        'Clear exploration',
+        _clearExploration,
+        key: 'analysis-menu-clear',
+        enabled: canEdit,
       ),
-    ],
+    ];
+  }
+
+  PopupMenuItem<VoidCallback> _menuItem(
+    IconData icon,
+    String label,
+    VoidCallback run, {
+    String? key,
+    bool enabled = true,
+  }) => PopupMenuItem(
+    key: key == null ? null : ValueKey<String>(key),
+    value: run,
+    enabled: enabled,
+    child: _AnalysisMenuLabel(icon: icon, label: label),
   );
+
+  /// Pinned at the bottom of the screen, within reach of the thumb.
+  Widget _treeControls(ExplorationSession session) {
+    final canNext =
+        _lineView != null || session.canNext || _nextLineMove != null;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        _navigationButton(
+          tooltip: 'First move',
+          icon: Icons.first_page,
+          enabled: _shownPly != 0,
+          onPressed: _stepToFirst,
+        ),
+        _navigationButton(
+          tooltip: 'Previous move',
+          icon: Icons.chevron_left,
+          enabled: _shownPly != 0,
+          onPressed: _stepBack,
+        ),
+        _navigationButton(
+          tooltip: 'Next move',
+          icon: Icons.chevron_right,
+          enabled: canNext,
+          onPressed: _stepForward,
+        ),
+        _navigationButton(
+          tooltip: 'Last move',
+          icon: Icons.last_page,
+          enabled: canNext,
+          onPressed: _stepToLast,
+        ),
+      ],
+    );
+  }
 
   Widget _navigationButton({
     required String tooltip,
@@ -617,44 +936,41 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     icon: Icon(icon),
   );
 
-  Widget _details(ExplorationSession session, String from) {
+  static String _placeName(ExplorationOrigin origin) =>
+      origin.label.trim().isEmpty ? 'starting position' : origin.label;
+
+  Widget _details(ExplorationSession session) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
       children: [
-        Text(
-          'Exploring from $from',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodyMedium,
+        // The line that led here, from the start of the block, so the
+        // analysis carries the whole game rather than starting mid-air.
+        // Its moves can be tapped to go back to an earlier position.
+        BookLineTable(
+          origin: widget.origin,
+          // Only one move is marked: none here once the learner's own moves
+          // are on the board.
+          currentPly: _shownPly ?? -1,
+          onSelectPly: _showLinePly,
         ),
-        if (widget.persistenceMessage != null || widget.repository == null)
-          Text(
-            widget.persistenceMessage ??
-                'Temporary exploration · moves are not saved after leaving',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        if (widget.engineWasEnabled)
-          Text(
-            'Engine paused on entry · enable it to continue analysis',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        const SizedBox(height: 8),
+        if (_lineLength > 0) const Divider(height: 9),
         ExplorationMoveTree(
           session: session,
           onSelectPath: (path) =>
               _navigate((session) => session.selectPath(path)),
-          onSelectBranch: (index) => _navigate(
-            (session) => session.selectPath([...session.currentPath, index]),
-          ),
           onDeleteBranch: _returning || _loadFailed ? null : _deleteVariation,
-          onClearExploration: _returning || _loadFailed
-              ? null
-              : _clearExploration,
         ),
+        if (widget.persistenceMessage != null || widget.repository == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              widget.persistenceMessage ??
+                  'Temporary exploration · moves are not saved after leaving',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         if (_failureMessage case final message?) ...[
           const SizedBox(height: 8),
           Semantics(
@@ -688,7 +1004,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: const Text('Explore another book move'),
-            subtitle: Text('Book context at $from'),
+            subtitle: Text('Book context at ${_placeName(widget.origin)}'),
             children: [
               Align(
                 alignment: Alignment.centerLeft,

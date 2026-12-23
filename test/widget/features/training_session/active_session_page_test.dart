@@ -408,19 +408,23 @@ void main() {
       expect(find.byType(PuzzleSolvingView), findsOneWidget);
       final readMode = find.byTooltip('Switch to read mode');
       expect(readMode, findsNothing);
-      expect(find.byTooltip('Pause session'), findsNothing);
-      await _checkActionGeometry(tester, ['Hint', 'Show solution', 'Pause']);
+      // A cycle pauses the whole session from the app bar, so the puzzle's
+      // own menu no longer repeats Pause.
+      expect(find.byTooltip('Pause session'), findsOneWidget);
+      await _checkActionGeometry(tester, ['Hint', 'Show solution']);
 
       clock.elapsed += const Duration(seconds: 3);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pumpAndSettle();
       expect(service.pauseCalls, 1);
       expect(service.segmentDurations, [const Duration(seconds: 3)]);
-      expect(find.byTooltip('Resume session'), findsOneWidget);
+      // Paused work is covered and Resume sits at the bottom of the screen.
+      expect(find.text('Session paused'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Resume'), findsOneWidget);
       expect(tester.takeException(), isNull);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Resume session'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Resume'));
       await tester.pumpAndSettle();
       clock.elapsed += const Duration(seconds: 4);
       await tester.pump(const Duration(seconds: 1));
@@ -447,7 +451,13 @@ void main() {
       expect(find.text('Continue to review'), findsNothing);
       await selectBoardAction(tester, 'Analyze position');
       await tester.pumpAndSettle();
-      expect(find.text('Exploring from 1. e4'), findsOneWidget);
+      expect(
+        tester
+            .widget<ExplorationWorkspace>(find.byType(ExplorationWorkspace))
+            .origin
+            .label,
+        '1. e4',
+      );
       explorationRepository.failWrites = true;
       await _playMoveOnBoard(tester, from: 'd7', to: 'd5');
       await tester.binding.handlePopRoute();

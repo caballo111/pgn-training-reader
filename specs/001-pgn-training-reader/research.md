@@ -201,6 +201,26 @@ The observed API is `PgnGame.parsePgn`, `PgnGame.startingPosition`, and the
 the on-demand content adapter, while the lazy/header-only API remains useful
 for indexing.
 
+### Null moves in variations (2026-12-23)
+
+`dartchess 0.13.1` parses `Z0`, `--`, `0000`, and `@@@@` into a node whose SAN
+is `--`, and `parseSan('--')` returns null. Books use them in side lines to show
+a threat. The adapter handles them as follows (FR-012a):
+
+- The innermost variation whose own line contains the null move becomes a
+  parenthesized starting comment on the first sibling, the move it replaces. The
+  text keeps move numbers, NAGs, comments, and nested variations. All four
+  spellings are written as `--`; the source bytes keep the original.
+- Keeping the line up to the null move was rejected. Its last move would become
+  a terminal node, which puzzle evaluation scores as a completed answer. If the
+  null move had alternatives, one of them would also become the main reply.
+- The text is a starting comment because completion markers are searched only in
+  ordinary comments, so a sign quoted from the variation marks nothing.
+- Moves in the variation are still checked for legality, with the turn passed
+  and any en passant right cleared. Passing while in check is illegal.
+- Consequence: a learner who plays the first move of such a variation gets an
+  ordinary wrong move, because the move is no longer in the tree.
+
 ## T006 — Custom-tag retention and export
 
 ### Probe and command

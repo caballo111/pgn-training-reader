@@ -27,7 +27,13 @@ Hint highlights a piece and makes successful completion Assisted. Show move or
 Show solution finalizes an unfinished attempt as Revealed. Skipped, Timed out
 and Abandoned are separate outcomes. Finalized scores remain immutable.
 
-Key Moves finishes at a branch-local `✔` marker, otherwise at its leaf. All
+Each imported PGN has a **solution sign**, `✔` by default. Set it when importing
+or later in Manage library. When the main line reaches that sign, a variation
+without it is a side line, not an answer: the app says so and lets you try
+again without scoring a mistake. If the main line has no sign, every authored
+variation is an answer.
+
+Key Moves finishes at a branch-local solution sign, otherwise at its leaf. All
 Moves finishes at a leaf. Ordinary authored opponent replies play automatically;
 a marked opponent reply in Key Moves requires the learner's prediction.
 Review retains the board position/orientation and exposes notation/variations.

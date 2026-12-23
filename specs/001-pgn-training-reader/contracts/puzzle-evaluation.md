@@ -21,10 +21,18 @@ legal moves in the PGN tree; it never uses engine equivalence.
 
 ## Authored branches and completion
 
-Every legal child in the authored tree is an acceptable continuation. A key
-move is a node whose comment contains `✔` as a standalone token; token
-boundaries are whitespace or comment boundaries. Substrings such as `✔!` and
-`x✔` are not markers. Marker detection applies along the actually accepted
+A key move is a node whose comment contains the source's solution sign as a
+standalone token. The sign is `✔` unless the import sets another one; an empty
+sign means the source has no markers. Token boundaries are whitespace or
+comment boundaries, and closing punctuation (`.` `,` `;` `:` `)`) may follow
+the sign. Substrings such as `✔!` and `x✔` are not markers.
+
+The first authored child is always an acceptable continuation. When its line
+contains a marker, another child is acceptable only if its own line contains
+one too; otherwise it is a side line. When the first child's line has no marker,
+every legal authored child is acceptable. Submitting a side line leaves the
+position, score, and move history unchanged and tells the learner to try again.
+Restored history that already entered a side line remains valid. Marker detection applies along the actually accepted
 branch, not across unrelated variations.
 
 - `keyMoves` completes the scored line when the user reaches a marked node on

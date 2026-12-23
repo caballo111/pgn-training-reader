@@ -6,6 +6,7 @@ import 'package:pgntrainingreader/domain/training/lifecycle_status.dart';
 import 'package:pgntrainingreader/domain/training/progress_aggregate.dart';
 import 'package:pgntrainingreader/domain/training/progress_calculator.dart';
 import 'package:pgntrainingreader/domain/training/progress_report_data.dart';
+import 'package:pgntrainingreader/domain/training/puzzle_attempt.dart';
 import 'package:pgntrainingreader/domain/training/puzzle_interaction_repository.dart';
 import 'package:pgntrainingreader/domain/training/training_repository.dart';
 import 'package:pgntrainingreader/domain/training/training_session.dart';
@@ -28,6 +29,14 @@ final _selectedCycle = Cycle(
   status: CycleStatus.completed,
   startedAt: DateTime(2026, 1, 2),
   completedAt: DateTime(2026, 1, 2, 1),
+  createdAt: DateTime(2026, 1, 2),
+);
+
+final _activeCycle = Cycle(
+  id: 'selected',
+  trainingSetId: 'set',
+  status: CycleStatus.active,
+  startedAt: DateTime(2026, 1, 2),
   createdAt: DateTime(2026, 1, 2),
 );
 
@@ -87,11 +96,13 @@ final class _FakeTrainingRepository
     this.metadata = true,
     this.mismatchedCycle = false,
     this.mismatchedPolicy = false,
+    this.inProgress = false,
   });
 
   final bool metadata;
   final bool mismatchedCycle;
   final bool mismatchedPolicy;
+  final bool inProgress;
 
   TrainingSet _snapshot(String cycleId) => TrainingSet(
     id: 'set',
@@ -129,7 +140,24 @@ final class _FakeTrainingRepository
   @override
   Future<List<Cycle>> listCycles(String trainingSetId) async => [
     _olderCycle,
-    _selectedCycle,
+    if (inProgress) _activeCycle else _selectedCycle,
+  ];
+
+  @override
+  Future<List<PuzzleAttempt>> listAttempts(String cycleId) async => [
+    PuzzleAttempt(
+      id: '$cycleId-attempt',
+      blockId: 'block',
+      cycleId: cycleId,
+      sessionId: 'session',
+      status: PuzzleAttemptStatus.finalized,
+      startedAt: DateTime(2026, 1, 2),
+      completedAt: DateTime(2026, 1, 2, 0, 1),
+      activeDuration: const Duration(seconds: 30),
+      outcome: cycleId == 'older'
+          ? PuzzleAttemptOutcome.skipped
+          : PuzzleAttemptOutcome.passed,
+    ),
   ];
 
   @override
@@ -214,6 +242,16 @@ void main() {
         _cycleProgress,
       );
 
+      // Past the summary, which repeats some of these numbers.
+      await tester.scrollUntilVisible(
+        find.text('Cycle results'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.text('Cycle results')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Cycle results'), findsOneWidget);
       expect(find.text('${summary.attemptedCount}'), findsOneWidget);
       expect(find.text('${summary.passedCount}'), findsNWidgets(2));
@@ -222,7 +260,7 @@ void main() {
         find.text('${summary.accuracyPercent!.toStringAsFixed(1)}%'),
         findsOneWidget,
       );
-      expect(find.text(_duration(summary.totalActiveTime)), findsOneWidget);
+      _expectMetric('Total cycle time', _duration(summary.totalActiveTime));
       expect(
         find.text(_duration(summary.averageAttemptActiveTime!)),
         findsNWidgets(2),
@@ -317,6 +355,72 @@ void main() {
       );
     },
   );
+
+  Future<ProgressReportController> pumpReport(
+    WidgetTester tester,
+    _FakeTrainingRepository repository,
+  ) async {
+    final controller = ProgressReportController(
+      trainingSetId: 'set',
+      repository: repository,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProgressReportPage(
+          controller: controller,
+          trainingSetName: 'Tactics',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return controller;
+  }
+
+  testWidgets('opens with the cycle against the last finished one', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = await pumpReport(tester, _FakeTrainingRepository());
+    expect(find.text('Complete · compared with cycle 1'), findsOneWidget);
+    expect(find.text('Accuracy by cycle'), findsOneWidget);
+    expect(find.text('Better on 1 item'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Accuracy by cycle')).dy,
+      lessThan(tester.getTopLeft(find.text('Cycle results')).dy),
+    );
+
+    await controller.selectCycle('older');
+    await tester.pumpAndSettle();
+    expect(find.text('Complete'), findsOneWidget);
+    expect(find.text('Accuracy by cycle'), findsNothing);
+  });
+
+  testWidgets('sums up a cycle in progress on the puzzles done in both', (
+    tester,
+  ) async {
+    await pumpReport(tester, _FakeTrainingRepository(inProgress: true));
+    expect(
+      find.text(
+        'In progress · compared with cycle 1 on the 1 puzzle finished in both',
+      ),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel(RegExp('Accuracy .*up 100')), findsOneWidget);
+  });
+
+  testWidgets('sums up the cycle alone when the last one is not comparable', (
+    tester,
+  ) async {
+    final controller = await pumpReport(
+      tester,
+      _FakeTrainingRepository(mismatchedPolicy: true),
+    );
+    expect(controller.state.cycleSummary!.previous, isNull);
+    expect(find.text('Complete'), findsOneWidget);
+    expect(find.text('Better on 1 item'), findsNothing);
+  });
 
   testWidgets('suppresses comparisons when cycle snapshots differ', (
     tester,

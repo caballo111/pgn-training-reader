@@ -19,14 +19,15 @@ prose, full-game reports, personal PGN export, and play against the engine.
 - Explore position is explicit; normal reading boards stay static.
 - Reading/solving/review remain the top-level phases. Exploration is a nested
   workspace; Android Back returns to its origin before leaving the page.
-- Engine is off on entering a block/workspace, and may be enabled while reading
-  without opening exploration. Suggested moves only play on explicit selection.
+- The engine's on/off choice is remembered for the whole app, across positions,
+  blocks and restarts; it is off until first enabled. An enabled engine starts
+  when an analysis workspace opens. Suggested moves only play on explicit selection.
 - Solution visibility gates assistance. Failed concealed practice, skipped or
   timed-out concealed states, and retries cannot access it, even with final scores.
 - A personal tree is stored per block/source revision/origin occurrence. Repeated
   FEN positions are not merged. No draft data enters source PGN or attempt JSON.
 - Return preserves authored cursor, orientation and detail scroll. Drafts are
-  autosaved; reopening offers resume but defaults to authored reading and engine off.
+  autosaved; reopening offers resume but defaults to authored reading.
 - The origin's book text is labeled/collapsed while exploring; comments never
   attach to learner-generated positions. On phones personal moves take priority.
 - Legal recorded tries may be explored with the attempted move seeded. Illegal
@@ -34,14 +35,15 @@ prose, full-game reports, personal PGN export, and play against the engine.
 - One-thread, one-line, roughly one-second search is the default. Analyze deeper
   uses a finite five-second budget. Rapid navigation waits 200 ms before searching.
   Background/inactive/detached, route removal, retry, engine off and navigation
-  cancel work and clear output. Foregrounding requires explicit resume.
+  cancel work and clear output. Foregrounding resumes an engine that leaving the
+  foreground paused; an engine the learner paused stays paused.
 
 ## Acceptance scenarios
 
 1. Navigate an authored variation, scroll its comments, flip the board, explore
    alternate moves and sibling branches, return: authored path, scroll and
    orientation are restored, and source data is equal to its original value.
-2. Reopen the same block/revision/origin: a saved draft can resume with engine off.
+2. Reopen the same block/revision/origin: a saved draft can resume.
    Different revisions and identical FEN at different paths do not share drafts.
 3. Explore from a FEN-only block or beyond a solution leaf; legal promotion,
    castling and en passant work, invalid moves do not mutate the tree, and

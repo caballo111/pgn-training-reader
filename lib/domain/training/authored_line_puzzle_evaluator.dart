@@ -169,6 +169,15 @@ final class AuthoredLinePuzzleEvaluator implements PuzzleEvaluator {
       );
     }
 
+    if (isUnmarkedSideLine(
+      _currentChoices,
+      acceptedNode,
+      _puzzle!.solutionMarker,
+    )) {
+      // Authored, but not the answer: leave the attempt open and unscored.
+      return _snapshot();
+    }
+
     final nextPosition = currentPosition.play(move);
     final submitted = _newAttemptMove(uci, legal: true, accepted: true);
     _moves = List.unmodifiable([..._moves, submitted]);
@@ -177,7 +186,7 @@ final class AuthoredLinePuzzleEvaluator implements PuzzleEvaluator {
 
     if (_currentChoices.isEmpty ||
         (completionPolicy == PuzzleCompletionPolicy.keyMoves &&
-            isCompletionMarker(acceptedNode))) {
+            isCompletionMarker(acceptedNode, _puzzle!.solutionMarker))) {
       _finalize(
         outcome: attempt.hintCount > 0
             ? PuzzleAttemptOutcome.assisted

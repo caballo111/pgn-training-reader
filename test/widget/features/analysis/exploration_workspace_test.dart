@@ -4,12 +4,17 @@ import 'package:chessground/chessground.dart' as chessground;
 import 'package:dartchess/dartchess.dart' as chess;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pgntrainingreader/domain/analysis/analysis_engine.dart';
 import 'package:pgntrainingreader/domain/analysis/exploration_repository.dart';
 import 'package:pgntrainingreader/domain/analysis/exploration_session.dart';
 import 'package:pgntrainingreader/features/analysis/presentation/exploration_workspace.dart';
 import 'package:pgntrainingreader/features/analysis/presentation/analysis_panel.dart';
+import 'package:pgntrainingreader/features/analysis/presentation/engine_preference.dart';
+import 'package:pgntrainingreader/features/analysis/presentation/evaluation_bar.dart';
 import 'package:pgntrainingreader/features/analysis/presentation/exploration_board.dart';
+import 'package:pgntrainingreader/features/analysis/presentation/exploration_move_tree.dart';
 import 'package:pgntrainingreader/domain/training/puzzle_evaluator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -36,17 +41,17 @@ void main() {
     await _submit(tester, 'e2e4');
     await _submit(tester, 'e7e5');
     expect(find.text('1. e4'), findsOneWidget);
-    expect(find.text('1... e5'), findsOneWidget);
+    expect(find.text('e5'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Previous personal move'));
+    await tester.tap(find.byTooltip('Previous move'));
     await tester.pumpAndSettle();
     await _submit(tester, 'e7e6');
     expect(find.text('1... e6'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Previous personal move'));
+    await tester.tap(find.byTooltip('Previous move'));
     await tester.pumpAndSettle();
-    expect(find.text('e5'), findsWidgets);
-    expect(find.text('e6'), findsWidgets);
+    expect(find.text('e5'), findsOneWidget);
+    expect(find.text('1... e6'), findsOneWidget);
   });
 
   testWidgets('notation uses the side and move number at a black origin', (
@@ -146,16 +151,16 @@ void main() {
       );
       updateHost(() {});
       await tester.pumpAndSettle();
-      expect(find.text('Exploring from next origin'), findsOneWidget);
+      expect(_draftOrigin(tester), 'next origin');
       expect(
-        find.text('No personal moves yet. Play a legal move to begin.'),
+        find.text('Play a move on the board to explore it.'),
         findsOneWidget,
       );
 
       repository.saveGate!.complete();
       await tester.pumpAndSettle();
       expect(find.textContaining('Exploration not saved'), findsNothing);
-      expect(find.text('Exploring from next origin'), findsOneWidget);
+      expect(_draftOrigin(tester), 'next origin');
     },
   );
 
@@ -169,7 +174,6 @@ void main() {
 
       expect(find.text('Analysis'), findsOneWidget);
       expect(find.byTooltip('Return to reading'), findsOneWidget);
-      expect(find.text('Your exploration'), findsOneWidget);
       expect(
         tester
             .widget<chessground.Chessboard>(find.byType(chessground.Chessboard))
@@ -214,7 +218,7 @@ void main() {
       // The explicitly requested line is selected, while the previous d4
       // branch remains available at the authored origin.
       expect(find.text('1. e4'), findsOneWidget);
-      expect(find.text('1... e5'), findsOneWidget);
+      expect(find.text('e5'), findsOneWidget);
       expect(
         tester
             .widget<chessground.Chessboard>(find.byType(chessground.Chessboard))
@@ -222,10 +226,10 @@ void main() {
             .fen,
         _startFen,
       );
-      await tester.tap(find.byTooltip('First personal move'));
+      await tester.tap(find.byTooltip('First move'));
       await tester.pumpAndSettle();
-      expect(find.text('d4'), findsWidgets);
-      expect(find.text('e4'), findsWidgets);
+      expect(find.text('1. d4'), findsOneWidget);
+      expect(find.text('1. e4'), findsOneWidget);
     },
   );
 
@@ -268,7 +272,8 @@ void main() {
         .widget<chessground.Chessboard>(find.byType(chessground.Chessboard))
         .controller
         .fen;
-    await tester.ensureVisible(find.text('Clear exploration'));
+    await tester.tap(find.byTooltip('Analysis actions'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Clear exploration'));
     await tester.pumpAndSettle();
     expect(
@@ -324,7 +329,7 @@ void main() {
         true,
         true,
       ]);
-      await tester.tap(find.byTooltip('Next personal move'));
+      await tester.tap(find.byTooltip('Next move'));
       await tester.pumpAndSettle();
       expect(repository.saved.last.moves, ['e2e4', 'e7e5']);
     },
@@ -381,17 +386,45 @@ void main() {
     );
   });
 
+  testWidgets('a temporary draft is labeled without scrolling', (tester) async {
+    await tester.pumpWidget(_workspace());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Temporary exploration'), findsOneWidget);
+  });
+
   testWidgets(
-    'temporary draft and engine handoff are visible without scrolling',
+    'the engine choice carries over to the next workspace and start',
     (tester) async {
-      await tester.pumpWidget(_workspace(engineWasEnabled: true));
+      SharedPreferences.setMockInitialValues({});
+      final stored = await SharedPreferences.getInstance();
+      var preference = EnginePreference(preferences: stored);
+      Future<void> open() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          EnginePreferenceScope(
+            preference: preference,
+            child: _workspace(engineFactory: _FakeEngine.new),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(find.byType(EvaluationBar), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('engine-toggle')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Temporary exploration'), findsOneWidget);
-      expect(
-        find.text('Engine paused on entry · enable it to continue analysis'),
-        findsOneWidget,
-      );
-      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+
+      await open();
+      expect(find.byType(EvaluationBar), findsOneWidget);
+
+      preference = EnginePreference(preferences: stored);
+      await open();
+      expect(find.byType(EvaluationBar), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('engine-toggle')));
+      await tester.pumpAndSettle();
+
+      await open();
+      expect(find.byType(EvaluationBar), findsNothing);
     },
   );
 
@@ -409,7 +442,7 @@ void main() {
       expect(tester.widget<ExplorationBoard>(boardFinder).arrows, ['e2e4']);
 
       await _submit(tester, 'd2d4');
-      await tester.tap(find.byTooltip('First personal move'));
+      await tester.tap(find.byTooltip('First move'));
       await tester.pumpAndSettle();
       expect(tester.widget<ExplorationBoard>(boardFinder).arrows, [
         'd2d4',
@@ -474,9 +507,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Next personal move'));
+      await tester.tap(find.byTooltip('Next move'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Next personal move'));
+      await tester.tap(find.byTooltip('Next move'));
       await tester.pumpAndSettle();
       expect(
         tester
@@ -498,7 +531,7 @@ void main() {
         _startFen,
       );
       expect(find.text('1. e4'), findsOneWidget);
-      expect(find.text('1... e5'), findsOneWidget);
+      expect(find.text('e5'), findsOneWidget);
       expect(
         tester.widget<ExplorationBoard>(find.byType(ExplorationBoard)).arrows,
         ['e2e4'],
@@ -513,14 +546,227 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  group('the line to the position', () {
+    const line = ['e2e4', 'e7e5', 'g1f3'];
+    ExplorationOrigin origin() => _origin(authoredMoves: line, label: '2. Nf3');
+    String fen(WidgetTester tester) => tester
+        .widget<chessground.Chessboard>(find.byType(chessground.Chessboard))
+        .controller
+        .fen;
+
+    testWidgets('steps back to the start and forward again', (tester) async {
+      await tester.pumpWidget(_workspace(origin: origin()));
+      await tester.pumpAndSettle();
+      expect(fen(tester), _fenAfter(line));
+
+      for (final count in [2, 1, 0]) {
+        await tester.tap(find.byTooltip('Previous move'));
+        await tester.pumpAndSettle();
+        expect(fen(tester), _fenAfter(line.sublist(0, count)));
+      }
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byIcon(Icons.chevron_left),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester.widget<ExplorationBoard>(find.byType(ExplorationBoard)).arrows,
+        ['e2e4'],
+      );
+
+      await tester.tap(find.byTooltip('Next move'));
+      await tester.pumpAndSettle();
+      expect(fen(tester), _fenAfter(const ['e2e4']));
+      await tester.tap(find.byTooltip('Last move'));
+      await tester.pumpAndSettle();
+      expect(fen(tester), _fenAfter(line));
+      await tester.tap(find.byTooltip('First move'));
+      await tester.pumpAndSettle();
+      expect(fen(tester), _startFen);
+    });
+
+    testWidgets('its moves can be tapped', (tester) async {
+      await tester.pumpWidget(_workspace(origin: origin()));
+      await tester.pumpAndSettle();
+      final first = find.byKey(const ValueKey('book-line-ply-1'));
+      await tester.ensureVisible(first);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(fen(tester), _fenAfter(const ['e2e4']));
+
+      // Playing the line's own move follows it instead of branching.
+      await _submit(tester, 'e7e5');
+      expect(fen(tester), _fenAfter(const ['e2e4', 'e7e5']));
+      expect(_draftOrigin(tester), '2. Nf3');
+    });
+
+    testWidgets('a move from an earlier position is saved at that position', (
+      tester,
+    ) async {
+      final repository = _KeyedExplorationRepository();
+      await tester.pumpWidget(
+        _workspace(origin: origin(), repository: repository),
+      );
+      await tester.pumpAndSettle();
+      await _submit(tester, 'b8c6');
+      await tester.tap(find.byTooltip('First move'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Previous move'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Previous move'));
+      await tester.pumpAndSettle();
+      await _submit(tester, 'c7c5');
+
+      expect(fen(tester), _fenAfter(const ['e2e4', 'c7c5']));
+      expect(_draftOrigin(tester), '1. e4');
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(
+        repository.drafts.values.map((session) => session.moves.join(' ')),
+        containsAll(['e2e4 e7e5 g1f3', 'e2e4 c7c5']),
+      );
+
+      // Going to the end of the line brings back the moves kept there.
+      await tester.tap(find.byKey(const ValueKey('book-line-ply-3')));
+      await tester.pumpAndSettle();
+      expect(fen(tester), _fenAfter(line));
+      await tester.tap(find.byTooltip('Next move'));
+      await tester.pumpAndSettle();
+      expect(fen(tester), _fenAfter([...line, 'b8c6']));
+    });
+
+    testWidgets('unsaved moves survive a visit to an earlier position', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_workspace(origin: origin()));
+      await tester.pumpAndSettle();
+      await _submit(tester, 'b8c6');
+      await tester.tap(find.byKey(const ValueKey('book-line-ply-0')));
+      await tester.pumpAndSettle();
+      await _submit(tester, 'd2d4');
+      expect(fen(tester), _fenAfter(const ['d2d4']));
+      await tester.tap(find.byKey(const ValueKey('book-line-ply-3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next move'));
+      await tester.pumpAndSettle();
+      expect(fen(tester), _fenAfter([...line, 'b8c6']));
+    });
+
+    testWidgets('a failed save keeps the moves and does not switch', (
+      tester,
+    ) async {
+      final repository = _KeyedExplorationRepository()..failSaves = true;
+      await tester.pumpWidget(
+        _workspace(origin: origin(), repository: repository),
+      );
+      await tester.pumpAndSettle();
+      await _submit(tester, 'b8c6');
+      await tester.tap(find.byKey(const ValueKey('book-line-ply-1')));
+      await tester.pumpAndSettle();
+      await _submit(tester, 'c7c5');
+      expect(find.textContaining('Your moves are still here'), findsOneWidget);
+      expect(_draftOrigin(tester), '2. Nf3');
+      expect(find.text('2... Nc6'), findsOneWidget);
+    });
+  });
+
+  testWidgets('one menu holds engine and move actions', (tester) async {
+    await tester.pumpWidget(_workspace(engineFactory: _FakeEngine.new));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Analysis actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Analyze deeper'), findsNothing);
+    expect(find.textContaining('Delete from'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('engine-toggle')));
+    await _submit(tester, 'e2e4');
+    await _submit(tester, 'e7e5');
+    await tester.tap(find.byTooltip('Analysis actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pause engine'), findsOneWidget);
+    await tester.tap(find.text('Delete from 1... e5'));
+    await tester.pumpAndSettle();
+    expect(find.text('e5'), findsNothing);
+    expect(find.text('1. e4'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('e5'), findsOneWidget);
+  });
+
+  testWidgets('a long press deletes from that move and can be undone', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_workspace());
+    await tester.pumpAndSettle();
+    await _submit(tester, 'e2e4');
+    await _submit(tester, 'e7e5');
+    await tester.longPress(find.text('1. e4'));
+    await tester.pumpAndSettle();
+    expect(find.text('1. e4'), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('1. e4'), findsOneWidget);
+    expect(find.text('e5'), findsOneWidget);
+  });
+
+  testWidgets('the engine adds a bar beside the board and its best move', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_workspace(engineFactory: _FakeEngine.new));
+    await tester.pumpAndSettle();
+    expect(find.byType(EvaluationBar), findsNothing);
+    final boardBefore = tester.getRect(find.byType(chessground.Chessboard));
+
+    await tester.tap(find.byKey(const ValueKey('engine-toggle')));
+    await tester.pumpAndSettle();
+    final board = tester.getRect(find.byType(chessground.Chessboard));
+    expect(board, boardBefore);
+    final bar = tester.getRect(find.byType(EvaluationBar));
+    expect(bar.left, greaterThan(board.right));
+    expect(bar.top, board.top);
+    expect(bar.height, board.height);
+    expect(find.text('+1.2'), findsOneWidget);
+    expect(
+      tester.widget<ExplorationBoard>(find.byType(ExplorationBoard)).arrows,
+      ['e2e4'],
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('compact-analysis-row'))).height,
+      36,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('engine-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EvaluationBar), findsNothing);
+    expect(
+      tester.widget<ExplorationBoard>(find.byType(ExplorationBoard)).arrows,
+      isEmpty,
+    );
+  });
 }
+
+/// Where the moves being explored branch off.
+String _draftOrigin(WidgetTester tester) => tester
+    .widget<ExplorationMoveTree>(find.byType(ExplorationMoveTree))
+    .session
+    .origin
+    .label;
 
 Widget _workspace({
   ExplorationOrigin? origin,
   ExplorationRepository? repository,
   List<String> initialMoves = const [],
   bool initialMovesAreEngine = false,
-  bool engineWasEnabled = false,
   AnalysisEngineFactory? engineFactory,
   VoidCallback? onReturn,
   TextScaler? textScaler,
@@ -538,7 +784,6 @@ Widget _workspace({
       orientation: PuzzleSide.white,
       initialMoves: initialMoves,
       initialMovesAreEngine: initialMovesAreEngine,
-      engineWasEnabled: engineWasEnabled,
       engineFactory: engineFactory,
       onReturn: onReturn ?? () {},
     ),
@@ -608,4 +853,42 @@ final class _FakeExplorationRepository implements ExplorationRepository {
     saved.add(session);
     loaded = session;
   }
+}
+
+/// Keeps one draft per position, as the real repository does.
+final class _KeyedExplorationRepository implements ExplorationRepository {
+  final Map<String, ExplorationSession> drafts = {};
+  bool failSaves = false;
+
+  @override
+  Future<ExplorationSession?> load(ExplorationOrigin origin) async =>
+      drafts[origin.identityKey];
+
+  @override
+  Future<void> save(ExplorationSession session) async {
+    if (failSaves) throw StateError('disk is full');
+    drafts[session.origin.identityKey] = session;
+  }
+}
+
+final class _FakeEngine implements AnalysisEngine {
+  @override
+  Stream<AnalysisResult> analyze({
+    required String startingFen,
+    required List<String> moves,
+    required Duration budget,
+  }) => Stream.value(
+    const AnalysisResult(
+      depth: 12,
+      centipawns: 120,
+      principalVariation: ['e2e4', 'e7e5'],
+      isComplete: true,
+    ),
+  );
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {}
 }

@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../domain/training/cycle.dart';
+import '../../../domain/training/lifecycle_status.dart';
 import '../../../domain/training/progress_calculator.dart';
 import '../../../domain/training/puzzle_interaction_repository.dart';
 import '../../../domain/training/training_repository.dart';
 import '../../../domain/training/training_set.dart';
+import '../../training_session/application/cycle_summary.dart';
 
 enum ProgressReportStatus { loading, ready, failed }
 
@@ -17,6 +19,7 @@ final class ProgressReportState {
     this.selectedCycleId,
     this.comparisonCycleId,
     this.selectedSummary,
+    this.cycleSummary,
     this.comparison,
     this.comparisonCompatible = true,
     this.errorMessage,
@@ -27,6 +30,10 @@ final class ProgressReportState {
   final String? selectedCycleId;
   final String? comparisonCycleId;
   final ProgressSummary? selectedSummary;
+
+  /// The selected cycle against the last finished one, as at the end of a
+  /// cycle. Null when it couldn't be loaded; the rest of the report stands.
+  final CycleCompleteSummary? cycleSummary;
   final ProgressComparison? comparison;
   final bool comparisonCompatible;
   final String? errorMessage;
@@ -144,33 +151,13 @@ final class ProgressReportController extends ChangeNotifier {
           : await comparisonFuture;
       if (!_current(generation)) return;
 
-      var comparisonCompatible = true;
-      if (selectedCycleId != null &&
-          comparisonCycleId != null &&
-          repository is CycleSnapshotRepository) {
-        final snapshots = repository as CycleSnapshotRepository;
-        final selectedCycle = cycles.firstWhere(
-          (cycle) => cycle.id == selectedCycleId,
-        );
-        final comparisonCycle = cycles.firstWhere(
-          (cycle) => cycle.id == comparisonCycleId,
-        );
-        final selectedSnapshot =
-            await snapshots.getCycleSet(selectedCycleId) ??
-            await repository.getSet(selectedCycle.trainingSetId);
-        final comparisonSnapshot =
-            await snapshots.getCycleSet(comparisonCycleId) ??
-            await repository.getSet(comparisonCycle.trainingSetId);
-        final selectedPolicy =
-            await snapshots.getCyclePolicy(selectedCycleId) ?? 'allMoves';
-        final comparisonPolicy =
-            await snapshots.getCyclePolicy(comparisonCycleId) ?? 'allMoves';
-        comparisonCompatible =
-            selectedSnapshot != null &&
-            comparisonSnapshot != null &&
-            selectedPolicy == comparisonPolicy &&
-            _sameCycleSelection(selectedSnapshot, comparisonSnapshot);
-      }
+      final comparisonCompatible =
+          selectedCycleId == null ||
+          comparisonCycleId == null ||
+          await _comparable(cycles, selectedCycleId, comparisonCycleId);
+      final cycleSummary = selectedCycleId == null
+          ? null
+          : await _loadCycleSummary(cycles, selectedCycleId);
       if (!_current(generation)) return;
 
       final selectedSummary = selectedAggregate == null
@@ -189,6 +176,7 @@ final class ProgressReportController extends ChangeNotifier {
           selectedCycleId: selectedCycleId,
           comparisonCycleId: comparisonCycleId,
           selectedSummary: selectedSummary,
+          cycleSummary: cycleSummary,
           comparison: comparison,
           comparisonCompatible: comparisonCompatible,
         ),
@@ -196,6 +184,57 @@ final class ProgressReportController extends ChangeNotifier {
     } catch (_) {
       if (_current(generation)) _fail();
     }
+  }
+
+  Future<CycleCompleteSummary?> _loadCycleSummary(
+    List<Cycle> cycles,
+    String cycleId,
+  ) async {
+    try {
+      final summary = await loadCycleCompleteSummary(
+        repository: repository,
+        trainingSetId: trainingSetId,
+        cycleId: cycleId,
+      );
+      final previousNumber = summary.previousNumber;
+      if (previousNumber == null) return summary;
+      final cycle = cycles.firstWhere((cycle) => cycle.id == cycleId);
+      final comparable = await _comparable(
+        cycles,
+        cycleId,
+        cycles[previousNumber - 1].id,
+        // An unfinished cycle is compared puzzle by puzzle, so its set may
+        // have changed since.
+        sameItems: cycle.status == CycleStatus.completed,
+      );
+      return comparable ? summary : summary.withoutComparison();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether two cycles used the same completion policy and, unless
+  /// [sameItems] is false, the same selection.
+  Future<bool> _comparable(
+    List<Cycle> cycles,
+    String leftId,
+    String rightId, {
+    bool sameItems = true,
+  }) async {
+    if (repository is! CycleSnapshotRepository) return true;
+    final snapshots = repository as CycleSnapshotRepository;
+    final leftPolicy = await snapshots.getCyclePolicy(leftId) ?? 'allMoves';
+    final rightPolicy = await snapshots.getCyclePolicy(rightId) ?? 'allMoves';
+    if (leftPolicy != rightPolicy) return false;
+    if (!sameItems) return true;
+    Future<TrainingSet?> snapshot(String id) async =>
+        await snapshots.getCycleSet(id) ??
+        await repository.getSet(
+          cycles.firstWhere((cycle) => cycle.id == id).trainingSetId,
+        );
+    final left = await snapshot(leftId);
+    final right = await snapshot(rightId);
+    return left != null && right != null && _sameCycleSelection(left, right);
   }
 
   void _fail() => _set(

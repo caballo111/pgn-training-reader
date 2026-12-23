@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../domain/chess_content/pgn_source.dart';
 import '../../../domain/library/library_lifecycle_service.dart';
+import '../../../domain/chess_content/solution_marker.dart';
 import '../../../domain/library/pgn_source_repository.dart';
+import '../../../shared/presentation/solution_sign_field.dart';
 
 /// Lists the user's books and routes add/remove actions to their owners.
 final class ManageLibraryPage extends StatefulWidget {
@@ -112,6 +114,53 @@ final class _ManageLibraryPageState extends State<ManageLibraryPage> {
     _confirming.remove(source.id);
     if (!mounted) return;
     if (confirmed == true) await _remove(source);
+  }
+
+  Future<void> _editSolutionSign(PgnSource source) async {
+    var value = source.solutionMarker;
+    final marker = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Solution sign'),
+          content: SingleChildScrollView(
+            child: SolutionSignField(
+              initialValue: value,
+              onChanged: (next) => setDialogState(() => value = next),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: solutionMarkerError(value) != null
+                  ? null
+                  : () => Navigator.pop(context, value),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (marker == null || !mounted) return;
+    try {
+      // The listed copy may be stale; only the sign should change.
+      final current = await widget.sourceRepository.getById(source.id);
+      if (current == null || current.importState != 'indexed') {
+        throw StateError('This book is not ready to be changed.');
+      }
+      await widget.sourceRepository.update(
+        current.withSolutionMarker(marker, updatedAt: DateTime.now().toUtc()),
+      );
+      if (mounted) await _load();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the solution sign.')),
+      );
+    }
   }
 
   Future<void> _remove(PgnSource source) async {
@@ -268,17 +317,26 @@ final class _ManageLibraryPageState extends State<ManageLibraryPage> {
                 )
               : PopupMenuButton<String>(
                   tooltip: 'Book actions',
-                  onSelected: (_) {
+                  onSelected: (action) {
                     if (!_loading &&
                         !_adding &&
                         !_removing.contains(source.id) &&
                         _removing.isEmpty &&
                         _confirming.isEmpty) {
-                      _confirmRemove(source);
+                      if (action == 'solution-sign') {
+                        _editSolutionSign(source);
+                      } else {
+                        _confirmRemove(source);
+                      }
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
+                  itemBuilder: (_) => [
+                    if (source.importState == 'indexed')
+                      const PopupMenuItem(
+                        value: 'solution-sign',
+                        child: Text('Solution sign'),
+                      ),
+                    const PopupMenuItem(
                       value: 'remove',
                       child: Text('Remove from library'),
                     ),

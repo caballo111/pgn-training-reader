@@ -40,6 +40,9 @@ void main() {
       "INSERT INTO pgn_sources (id, display_name, access_mode, scanner_version, import_state, created_at_micros, updated_at_micros) VALUES ('preserve', 'Library', 'managedCopy', 1, 'ready', 1, 1)",
     );
     await initial.customStatement('DROP TABLE app_settings');
+    await initial.customStatement(
+      'ALTER TABLE pgn_sources DROP COLUMN solution_marker',
+    );
     await initial.customStatement('PRAGMA user_version = 6');
     await initial.close();
 

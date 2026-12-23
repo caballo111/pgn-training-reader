@@ -1,3 +1,5 @@
+import 'solution_marker.dart';
+
 /// How a PGN source remains available to the application after import.
 ///
 /// These values are persisted in the database. Keep their serialized values
@@ -45,6 +47,7 @@ final class PgnSource {
     required int scannerVersion,
     required String importState,
     int safeCheckpoint = 0,
+    String solutionMarker = defaultSolutionMarker,
     required DateTime createdAt,
     required DateTime updatedAt,
   }) {
@@ -102,6 +105,11 @@ final class PgnSource {
       );
     }
 
+    final markerError = solutionMarkerError(solutionMarker);
+    if (markerError != null) {
+      throw ArgumentError.value(solutionMarker, 'solutionMarker', markerError);
+    }
+
     return PgnSource._(
       id: id,
       displayName: displayName,
@@ -114,6 +122,7 @@ final class PgnSource {
       scannerVersion: scannerVersion,
       importState: importState,
       safeCheckpoint: safeCheckpoint,
+      solutionMarker: solutionMarker.trim(),
       createdAt: createdAt,
       updatedAt: updatedAt,
     );
@@ -131,6 +140,7 @@ final class PgnSource {
     required this.scannerVersion,
     required this.importState,
     required this.safeCheckpoint,
+    required this.solutionMarker,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -146,8 +156,29 @@ final class PgnSource {
   final int scannerVersion;
   final String importState;
   final int safeCheckpoint;
+
+  /// Sign that marks solution moves in this PGN's comments; empty for none.
+  final String solutionMarker;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  PgnSource withSolutionMarker(String marker, {required DateTime updatedAt}) =>
+      PgnSource(
+        id: id,
+        displayName: displayName,
+        accessMode: accessMode,
+        managedPath: managedPath,
+        externalReference: externalReference,
+        sizeBytes: sizeBytes,
+        modifiedAt: modifiedAt,
+        fingerprint: fingerprint,
+        scannerVersion: scannerVersion,
+        importState: importState,
+        safeCheckpoint: safeCheckpoint,
+        solutionMarker: marker,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+      );
 
   @override
   bool operator ==(Object other) =>
@@ -164,6 +195,7 @@ final class PgnSource {
           other.scannerVersion == scannerVersion &&
           other.importState == importState &&
           other.safeCheckpoint == safeCheckpoint &&
+          other.solutionMarker == solutionMarker &&
           other.createdAt == createdAt &&
           other.updatedAt == updatedAt;
 
@@ -180,6 +212,7 @@ final class PgnSource {
     scannerVersion,
     importState,
     safeCheckpoint,
+    solutionMarker,
     createdAt,
     updatedAt,
   );

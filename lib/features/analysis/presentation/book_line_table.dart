@@ -19,7 +19,8 @@ final class BookLineTable extends StatelessWidget {
 
   final ExplorationOrigin origin;
 
-  /// Moves played at the marked position. Defaults to the whole line.
+  /// Moves played at the marked position. Defaults to the whole line; a
+  /// negative value marks nothing.
   final int? currentPly;
 
   /// Called with the number of moves played at the chosen position.

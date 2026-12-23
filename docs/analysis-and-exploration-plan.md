@@ -62,10 +62,10 @@ existing explicit reveal transition.
 2. Selecting Explore captures the exact authored path, position, board
    orientation, selected text location, and text scroll offset. The learner
    does not select a second game or navigate to an unrelated analysis screen.
-3. Keep the same board in place and make it interactive for both sides. Show
-   **Exploring from 12...Nf6** and **Return to reading** directly below it.
-   At an initial/FEN-only position, use **Exploring from starting position**.
-4. Replace the active notation area with **Your exploration**, anchored to
+3. Keep the same board in place and make it interactive for both sides. The
+   line to the origin is shown as notation above the learner's moves, whose
+   first move is numbered, so neither needs a heading (changed 2026-12-23).
+4. Replace the active notation area with the learner's own moves, anchored to
    that position. The learner can play, undo, redo, select a previous move,
    and create a sibling branch without losing the previous branch.
 5. Keep book commentary available as collapsed **Book context at 12...Nf6**.
@@ -99,7 +99,7 @@ release, retain one personal tree per origin; multiple named studies can wait.
 
 On reopening a block, restore normal reading and show a resume affordance;
 do not unexpectedly reopen an engine workspace. A process interruption can
-recover the draft, but the engine always resumes paused. Save failures should
+recover the draft, but the engine follows the learner's remembered choice. Save failures should
 retain the draft in memory and offer retry before a transition would lose it.
 
 Source deletion or revision changes must not attach a draft to a different
@@ -139,17 +139,16 @@ into guessed evaluations or silently switch to a remote service.
 
 ### Battery and focus policy
 
-- Start off on entering each block and each new exploration/review workspace.
-  An explicit enabled state can continue across moves within that workspace.
-  Persist power preferences, not an engine-running flag.
+- Remember the learner's on/off choice across workspaces and restarts. Start off
+  until it is first enabled. (Changed 2026-12-23; it used to start off each time.)
 - Default to a low-power bounded search: initially test one worker, one
   principal line, and about one second of search after navigation settles.
   These are starting hypotheses for device profiling, not performance promises.
 - Offer **Analyze deeper** for the selected position with a finite budget.
   Continuous search, if added, is a secondary explicit option.
 - Cancel obsolete work and stop on backgrounding, disposal, block navigation,
-  solving/retry, and thermal limits. Returning to the app shows Paused and
-  requires explicit resume rather than silently restarting.
+  solving/retry, and thermal limits. Returning to the app resumes an
+  engine that backgrounding paused, but not one the learner paused.
 - Rapid scrubbing analyzes only the settled position. Never analyze a whole
   book automatically. Keep caches bounded and compute only visible positions.
 - When engine output is hidden or assistance is off, search must be stopped,

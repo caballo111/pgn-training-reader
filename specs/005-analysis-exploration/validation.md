@@ -12,9 +12,9 @@ check, architecture contracts and ordered task list were written.
   seed personal moves without changing source PGN or scored history.
 - Recorded legal tries seed the attempted move; illegal tries open their prior
   position. Concealed solving and failed continued practice expose no analysis.
-- Local Stockfish is lazy and off by default. Searches use one worker, one PV,
+- Local Stockfish is lazy and off until first enabled; the choice is remembered. Searches use one worker, one PV,
   16 MB hash and finite 1s/5s budgets. Navigation cancels obsolete work; lifecycle
-  pause hides output and requires explicit resume. Retry cannot override a later
+  pause hides output and resumes on return. Retry cannot override a later
   Off action. Native startup/shutdown have longer bounded package deadlines,
   documented in [engine research](engine-research.md).
 - Draft saves are serialized, revision isolated and awaited before departure.

@@ -27,6 +27,7 @@ import '../domain/library/library_lifecycle_service.dart';
 import '../domain/training/training_repository.dart';
 import '../domain/training/training_session_service.dart';
 import '../domain/training/training_session_service_impl.dart';
+import '../features/analysis/presentation/engine_preference.dart';
 import '../features/import_library/application/import_controller.dart';
 import 'theme_controller.dart';
 
@@ -41,10 +42,12 @@ final class AppDependencies {
     AppLogger? logger,
     this.databaseFactory,
     ThemeController? themeController,
+    EnginePreference? enginePreference,
     ExplorationRepository? explorationRepository,
     AnalysisEngineFactory? analysisEngineFactory,
   }) : clock = clock ?? SystemAppClock(),
        themeController = themeController ?? ThemeController(),
+       enginePreference = enginePreference ?? EnginePreference(),
        // Keep the public injection name distinct from the private lazy cache.
        // ignore: prefer_initializing_formals
        _explorationRepository = explorationRepository,
@@ -57,6 +60,7 @@ final class AppDependencies {
   final IdGenerator idGenerator;
   final AppLogger logger;
   final ThemeController themeController;
+  final EnginePreference enginePreference;
   final AnalysisEngineFactory analysisEngineFactory;
   ExplorationRepository? _explorationRepository;
 

@@ -87,7 +87,6 @@ final class PuzzleSolutionReviewViewState
   List<String> _initialExplorationMoves = const [];
   List<String> _explorationComments = const [];
   bool _initialMovesAreEngine = false;
-  bool _workspaceEngineWasEnabled = false;
   PuzzleSide? _workspaceOrientation;
   bool _openingWorkspace = false;
   double _returnScroll = 0;
@@ -106,7 +105,6 @@ final class PuzzleSolutionReviewViewState
   void _restoreReview() {
     setState(() {
       _exploration = null;
-      _workspaceEngineWasEnabled = false;
       _workspaceOrientation = null;
       _initialMovesAreEngine = false;
     });
@@ -195,7 +193,6 @@ final class PuzzleSolutionReviewViewState
       _returnScroll = returnScrollAtTap;
       _initialExplorationMoves = initialMovesAtTap;
       _explorationComments = comments;
-      _workspaceEngineWasEnabled = false;
       _exploration = originAtTap;
       _initialMovesAreEngine = initialMovesAreEngine;
       _workspaceOrientation = orientationAtTap;
@@ -427,7 +424,6 @@ final class PuzzleSolutionReviewViewState
       _exploration = null;
       _initialExplorationMoves = const [];
       _initialMovesAreEngine = false;
-      _workspaceEngineWasEnabled = false;
       _workspaceOrientation = null;
     });
     widget.onPathChanged?.call(path);
@@ -549,7 +545,6 @@ final class PuzzleSolutionReviewViewState
             ? null
             : widget.explorationRepository,
         engineFactory: widget.analysisEngineFactory,
-        engineWasEnabled: _workspaceEngineWasEnabled,
         persistenceMessage: widget.persistenceMessage,
         orientation: _workspaceOrientation ?? _orientation,
         initialMoves: _initialExplorationMoves,

@@ -63,7 +63,7 @@ adding it. App is GPL-3.0-or-later; preserve engine and wrapper notices/licenses
 and document corresponding native source in distribution review. No SQL schema
 migration; existing version-1 StudyPresentationStore and attempt JSON unchanged.
 Draft versions are validated before overwrite; retained source revision keys
-prevent wrong-content recovery. Engine state is never durably enabled.
+prevent wrong-content recovery. Only the learner's on/off choice is stored, as an app preference.
 
 Use pinned Flutter 3.47.5. Domain/persistence tests first, fake-engine controller
 tests for races/stop/errors, reader/review widgets and integration for concealment,

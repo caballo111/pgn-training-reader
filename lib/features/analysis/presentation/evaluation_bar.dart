@@ -32,7 +32,7 @@ final class EngineScore {
     return 1 / (1 + math.exp(-0.00368208 * value));
   }
 
-  /// Short text that fits the bar, such as `+0.4`, `−1.2` or `M3`.
+  /// Short text for the engine line, such as `+0.4`, `−1.2` or `M3`.
   String get label {
     if (mate case final moves?) {
       if (moves == 0) return '#';
@@ -73,7 +73,7 @@ final class EngineScore {
 ///
 /// White's share grows from White's side of the board. While a new position
 /// is searched, [score] is null: the fill stays where it was, so the bar
-/// doesn't jump on every move, but the old number is never shown.
+/// doesn't jump on every move. The number is in the engine line, not here.
 final class EvaluationBar extends StatefulWidget {
   const EvaluationBar({
     required this.score,
@@ -81,7 +81,7 @@ final class EvaluationBar extends StatefulWidget {
     super.key,
   });
 
-  static const double width = 24;
+  static const double width = 14;
 
   final EngineScore? score;
   final PuzzleSide orientation;
@@ -120,8 +120,6 @@ final class _EvaluationBarState extends State<EvaluationBar> {
     final whiteEnd = whiteAtBottom
         ? Alignment.bottomCenter
         : Alignment.topCenter;
-    // The number sits at the leading side's end, always on its own color.
-    final whiteLeads = _share >= 0.5;
     return Semantics(
       container: true,
       label: 'Engine evaluation',
@@ -144,29 +142,6 @@ final class _EvaluationBarState extends State<EvaluationBar> {
               heightFactor: _share,
               child: const ColoredBox(color: _white),
             ),
-            if (score != null && score.hasValue)
-              Align(
-                alignment: whiteLeads ? whiteEnd : -whiteEnd,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 1,
-                    vertical: 4,
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      score.label,
-                      key: const ValueKey<String>('evaluation-bar-score'),
-                      maxLines: 1,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: whiteLeads ? _black : _white,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),

@@ -52,9 +52,7 @@ void main() {
     expect(tester.getRect(white).top, bar.top);
   });
 
-  testWidgets('a new search keeps the fill but drops the old number', (
-    tester,
-  ) async {
+  testWidgets('a new search keeps the fill', (tester) async {
     final white = find.descendant(
       of: find.byKey(const ValueKey('evaluation-bar-white')),
       matching: find.byType(ColoredBox),
@@ -64,11 +62,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     final height = tester.getSize(white).height;
-    expect(find.text('+3.0'), findsOneWidget);
 
     await tester.pumpWidget(_bar(null));
     await tester.pumpAndSettle();
     expect(tester.getSize(white).height, height);
-    expect(find.text('+3.0'), findsNothing);
   });
 }

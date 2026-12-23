@@ -395,7 +395,13 @@ void main() {
     expect(tapScrollOffset, greaterThan(0));
     await selectBoardAction(tester, 'Analyze position');
     await tester.pumpAndSettle();
-    expect(find.text('Exploring from 1. e4'), findsOneWidget);
+    expect(
+      tester
+          .widget<ExplorationWorkspace>(find.byType(ExplorationWorkspace))
+          .origin
+          .label,
+      '1. e4',
+    );
     expect(
       tester
           .widget<IconButton>(

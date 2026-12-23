@@ -451,7 +451,13 @@ void main() {
       expect(find.text('Continue to review'), findsNothing);
       await selectBoardAction(tester, 'Analyze position');
       await tester.pumpAndSettle();
-      expect(find.text('Exploring from 1. e4'), findsOneWidget);
+      expect(
+        tester
+            .widget<ExplorationWorkspace>(find.byType(ExplorationWorkspace))
+            .origin
+            .label,
+        '1. e4',
+      );
       explorationRepository.failWrites = true;
       await _playMoveOnBoard(tester, from: 'd7', to: 'd5');
       await tester.binding.handlePopRoute();

@@ -212,8 +212,8 @@ origins include one. Repeated moves can therefore be hard to locate by title.
 
 Remediation: standardize origin labels, such as Exploring from 12...Nf6, and
 show a compact Engine paused/Enable engine affordance when arriving from engine
-output. Keep the default-off policy; any automatic engine continuity would need
-an explicit product decision.
+output. Superseded 2026-12-23: the learner's on/off choice is now remembered, so
+the handoff message is gone.
 
 Acceptance: the learner can identify the exact book occurrence and engine state
 on entry without inspecting several controls.

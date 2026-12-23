@@ -527,7 +527,13 @@ void main() {
       await tester.pumpAndSettle();
       await selectBoardAction(tester, 'Analyze position');
       await tester.pumpAndSettle();
-      expect(find.text('Exploring from starting position'), findsOneWidget);
+      expect(
+        tester
+            .widget<ExplorationWorkspace>(find.byType(ExplorationWorkspace))
+            .origin
+            .label,
+        'starting position',
+      );
       expect(repository.loadedOrigins.last.authoredMoves, isEmpty);
 
       await tester.tap(find.text('Explore another book move'));

@@ -12,6 +12,7 @@ import '../../../shared/presentation/study_immersive_scope.dart';
 import '../../../shared/presentation/study_layout.dart';
 import 'analysis_panel.dart';
 import 'book_line_table.dart';
+import 'engine_preference.dart';
 import 'evaluation_bar.dart';
 import 'exploration_board.dart';
 import 'exploration_move_tree.dart';
@@ -31,7 +32,6 @@ final class ExplorationWorkspace extends StatefulWidget {
     this.initialMoveUci,
     this.initialMoves = const [],
     this.initialMovesAreEngine = false,
-    this.engineWasEnabled = false,
     this.persistenceMessage,
     this.bookContext,
     this.returnLabel = 'Return to reading',
@@ -45,7 +45,6 @@ final class ExplorationWorkspace extends StatefulWidget {
   final String? initialMoveUci;
   final List<String> initialMoves;
   final bool initialMovesAreEngine;
-  final bool engineWasEnabled;
   final String? persistenceMessage;
   final Widget? bookContext;
   final VoidCallback onReturn;
@@ -101,6 +100,12 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
     super.initState();
     _loadFuture = _loadDraft();
     _engineScore.addListener(_engineScoreChanged);
+  }
+
+  void _toggleEngine(bool on) {
+    final preference = EnginePreferenceScope.maybeOf(context);
+    if (preference != null) unawaited(preference.setEnabled(on));
+    unawaited(_analysisKey.currentState?.setEngineRequested(on));
   }
 
   void _engineScoreChanged() {
@@ -714,8 +719,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
             onMove: _play,
           ),
         ),
-        controls: Row(children: [Expanded(child: _treeControls(session))]),
-        controlCount: 4,
+        actions: _treeControls(session),
         tools: AbsorbPointer(
           absorbing: _returning,
           child: AnalysisPanel(
@@ -724,6 +728,8 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
             moves: shown.moves,
             engineFactory: widget.engineFactory,
             compact: true,
+            initiallyRequested:
+                EnginePreferenceScope.maybeOf(context)?.enabled ?? false,
             engineToggle: _engineToggle,
             engineScore: _engineScore,
             onExploreSuggestion: _playSuggestedMoves,
@@ -736,14 +742,16 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
   }
 
   /// Puts the evaluation bar to the right of the board while the engine is
-  /// on. The board gives up the bar's width, so the two keep one height.
+  /// on. Its space is kept while the engine is off, so the board never
+  /// changes size or moves when the engine is switched.
   Widget _boardWithEvaluation(Widget board) => LayoutBuilder(
     builder: (context, constraints) {
       const gap = 4.0;
       final engine = _engineScore.value;
-      final showBar =
-          engine.running && constraints.maxWidth > EvaluationBar.width * 4;
-      final size = showBar
+      final hasSpace =
+          widget.engineFactory != null &&
+          constraints.maxWidth > EvaluationBar.width * 6;
+      final size = hasSpace
           ? constraints.maxWidth - EvaluationBar.width - gap
           : constraints.maxWidth;
       return SizedBox(
@@ -751,7 +759,7 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
         child: Row(
           children: [
             SizedBox(width: size, child: board),
-            if (showBar) ...[
+            if (hasSpace && engine.running) ...[
               const SizedBox(width: gap),
               SizedBox(
                 width: EvaluationBar.width,
@@ -799,85 +807,94 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
             tooltip: engine.on ? 'Turn engine off' : 'Turn engine on',
             isSelected: engine.on,
             onPressed: engine.enabled && !_returning
-                ? () => unawaited(
-                    _analysisKey.currentState?.setEngineRequested(!engine.on),
-                  )
+                ? () => _toggleEngine(!engine.on)
                 : null,
             icon: const Icon(Icons.memory_outlined),
             selectedIcon: const Icon(Icons.memory),
           ),
         ),
       ),
-      PopupMenuButton<String>(
+      PopupMenuButton<VoidCallback>(
         tooltip: 'Analysis actions',
         enabled: !_returning,
         position: PopupMenuPosition.under,
         constraints: const BoxConstraints(minWidth: 200),
-        onSelected: (action) {
-          switch (action) {
-            case 'flip':
-              setState(() {
-                _orientation = _orientation == PuzzleSide.white
-                    ? PuzzleSide.black
-                    : PuzzleSide.white;
-              });
-              break;
-            case 'compact':
-              setState(() => _compactBoard = !_compactBoard);
-              break;
-            case 'reset':
-              _showLinePly(_lineLength);
-              break;
-            case 'clear':
-              _clearExploration();
-              break;
-          }
-        },
-        itemBuilder: (context) => [
-          const PopupMenuItem(
-            value: 'flip',
-            child: _AnalysisMenuLabel(
-              icon: Icons.flip_camera_android_outlined,
-              label: 'Flip board',
-            ),
-          ),
-          PopupMenuItem(
-            value: 'compact',
-            child: _AnalysisMenuLabel(
-              icon: _compactBoard ? Icons.expand : Icons.compress,
-              label: _compactBoard ? 'Expand board' : 'Compact board',
-            ),
-          ),
-          const PopupMenuItem(
-            value: 'reset',
-            key: ValueKey<String>('analysis-menu-reset'),
-            child: _AnalysisMenuLabel(
-              icon: Icons.restart_alt,
-              label: 'Reset board',
-            ),
-          ),
-          PopupMenuItem(
-            value: 'clear',
-            key: const ValueKey<String>('analysis-menu-clear'),
-            enabled:
-                !_loadFailed &&
-                !_returning &&
-                (_session?.root.isNotEmpty ?? false),
-            child: const _AnalysisMenuLabel(
-              icon: Icons.restart_alt,
-              label: 'Clear exploration',
-            ),
-          ),
-        ],
+        onSelected: (run) => run(),
+        itemBuilder: (context) => _menuItems(),
       ),
     ],
   );
 
+  /// Every analysis action, engine ones first while the engine is on.
+  List<PopupMenuEntry<VoidCallback>> _menuItems() {
+    final session = _session;
+    final engineActions =
+        _analysisKey.currentState?.engineActions ?? const <EngineAction>[];
+    final canEdit = session != null && !_blocked && session.root.isNotEmpty;
+    final current = canEdit && _lineView == null
+        ? currentExplorationMoveLabel(session)
+        : null;
+    return [
+      for (final action in engineActions)
+        _menuItem(action.icon, action.label, action.run),
+      if (engineActions.isNotEmpty) const PopupMenuDivider(),
+      _menuItem(
+        Icons.flip_camera_android_outlined,
+        'Flip board',
+        () => setState(() {
+          _orientation = _orientation == PuzzleSide.white
+              ? PuzzleSide.black
+              : PuzzleSide.white;
+        }),
+      ),
+      _menuItem(
+        _compactBoard ? Icons.expand : Icons.compress,
+        _compactBoard ? 'Expand board' : 'Compact board',
+        () => setState(() => _compactBoard = !_compactBoard),
+      ),
+      _menuItem(
+        Icons.restart_alt,
+        'Reset board',
+        () => _showLinePly(_lineLength),
+        key: 'analysis-menu-reset',
+      ),
+      const PopupMenuDivider(),
+      if (current != null)
+        _menuItem(
+          Icons.delete_outline,
+          'Delete from $current',
+          () => _deleteVariation(session!.currentPath),
+          key: 'analysis-menu-delete',
+        ),
+      _menuItem(
+        Icons.delete_sweep_outlined,
+        'Clear exploration',
+        _clearExploration,
+        key: 'analysis-menu-clear',
+        enabled: canEdit,
+      ),
+    ];
+  }
+
+  PopupMenuItem<VoidCallback> _menuItem(
+    IconData icon,
+    String label,
+    VoidCallback run, {
+    String? key,
+    bool enabled = true,
+  }) => PopupMenuItem(
+    key: key == null ? null : ValueKey<String>(key),
+    value: run,
+    enabled: enabled,
+    child: _AnalysisMenuLabel(icon: icon, label: label),
+  );
+
+  /// Pinned at the bottom of the screen, within reach of the thumb.
   Widget _treeControls(ExplorationSession session) {
     final canNext =
         _lineView != null || session.canNext || _nextLineMove != null;
-    return Wrap(
-      alignment: WrapAlignment.center,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _navigationButton(
           tooltip: 'First move',
@@ -931,43 +948,29 @@ final class ExplorationWorkspaceState extends State<ExplorationWorkspace> {
         // Its moves can be tapped to go back to an earlier position.
         BookLineTable(
           origin: widget.origin,
-          currentPly: _shownPly ?? session.origin.authoredMoves.length,
+          // Only one move is marked: none here once the learner's own moves
+          // are on the board.
+          currentPly: _shownPly ?? -1,
           onSelectPly: _showLinePly,
         ),
-        Text(
-          'Exploring from ${_placeName(session.origin)}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodyMedium,
-        ),
-        if (widget.persistenceMessage != null || widget.repository == null)
-          Text(
-            widget.persistenceMessage ??
-                'Temporary exploration · moves are not saved after leaving',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        if (widget.engineWasEnabled)
-          Text(
-            'Engine paused on entry · enable it to continue analysis',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        const SizedBox(height: 8),
+        if (_lineLength > 0) const Divider(height: 9),
         ExplorationMoveTree(
           session: session,
           onSelectPath: (path) =>
               _navigate((session) => session.selectPath(path)),
-          onSelectBranch: (index) => _navigate(
-            (session) => session.selectPath([...session.currentPath, index]),
-          ),
           onDeleteBranch: _returning || _loadFailed ? null : _deleteVariation,
-          onClearExploration: _returning || _loadFailed
-              ? null
-              : _clearExploration,
         ),
+        if (widget.persistenceMessage != null || widget.repository == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              widget.persistenceMessage ??
+                  'Temporary exploration · moves are not saved after leaving',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         if (_failureMessage case final message?) ...[
           const SizedBox(height: 8),
           Semantics(

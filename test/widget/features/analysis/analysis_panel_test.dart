@@ -95,16 +95,15 @@ void main() {
       await _enable(tester);
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('White −0.37 · Depth 11 · Black to move'),
-        findsOneWidget,
-      );
+      expect(find.text('−0.4'), findsOneWidget);
+      expect(find.text('1... e5 2. Nf3 Nc6'), findsOneWidget);
+      expect(find.text('d11'), findsOneWidget);
       expect(find.textContaining('e7e5'), findsNothing);
       expect(
         tester
             .getSize(find.byKey(const ValueKey('compact-analysis-row')))
             .height,
-        48,
+        36,
       );
 
       await tester.tap(find.byKey(const ValueKey('view-engine-line')));
@@ -311,56 +310,61 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('compact analysis stays a short row at narrow enlarged text', (
+  testWidgets('compact analysis stays one row at narrow enlarged text', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final engine = _FakeEngine();
+    final panelKey = GlobalKey<AnalysisPanelState>();
     await tester.pumpWidget(
       _host(
         engineFactory: () => engine,
+        panelKey: panelKey,
         compact: true,
         textScaler: TextScaler.linear(2),
       ),
     );
     await _enable(tester);
-    await tester.pumpAndSettle();
 
     expect(
       tester.getSize(find.byKey(const ValueKey('compact-analysis-row'))).height,
       48,
     );
-    expect(find.textContaining('White +0.31'), findsOneWidget);
-    expect(find.byKey(const ValueKey('view-engine-line')), findsOneWidget);
-    expect(find.text('Analyze deeper'), findsNothing);
+    expect(find.text('+0.3'), findsOneWidget);
+    expect(find.text('1. e4 e5'), findsOneWidget);
+    expect(find.text('d8'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byKey(const ValueKey('engine-controls-menu')));
-    await tester.pumpAndSettle();
-    expect(find.text('Analyze deeper'), findsOneWidget);
-    await tester.tap(find.text('Analyze deeper'));
+    _action(panelKey, 'Analyze deeper');
     await tester.pumpAndSettle();
     expect(engine.requests, hasLength(2));
     expect(engine.requests.last.budget, const Duration(seconds: 5));
   });
 
-  testWidgets('compact analysis keeps controls reachable in a narrow pane', (
+  testWidgets('compact analysis resumes from its row and offers actions', (
     tester,
   ) async {
     final engine = _FakeEngine();
+    final panelKey = GlobalKey<AnalysisPanelState>();
     await tester.pumpWidget(
-      _host(engineFactory: () => engine, compact: true, panelWidth: 180),
+      _host(
+        engineFactory: () => engine,
+        panelKey: panelKey,
+        compact: true,
+        panelWidth: 180,
+      ),
     );
+    expect(panelKey.currentState!.engineActions, isEmpty);
     await _enable(tester);
+    _action(panelKey, 'Pause engine');
     await tester.pumpAndSettle();
+    expect(find.text('Analysis paused.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('view-engine-line')), findsNothing);
 
-    expect(
-      tester.getSize(find.byKey(const ValueKey('compact-analysis-row'))).height,
-      96,
-    );
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('view-engine-line')), findsOneWidget);
-    expect(find.byKey(const ValueKey('engine-controls-menu')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -600,7 +604,7 @@ void main() {
     expect(find.text('White −0.20 · Black to move'), findsOneWidget);
   });
 
-  testWidgets('background pauses and foreground requires explicit resume', (
+  testWidgets('background pauses and foreground resumes the engine', (
     tester,
   ) async {
     final engine = _FakeEngine();
@@ -619,13 +623,27 @@ void main() {
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(engine.requests, hasLength(requestCount));
-    expect(find.text('Resume analysis'), findsOneWidget);
-
-    await tester.tap(find.text('Resume analysis'));
-    await tester.pumpAndSettle();
     expect(engine.requests, hasLength(requestCount + 1));
     expect(find.text('Analysis ready.'), findsOneWidget);
+  });
+
+  testWidgets('foreground leaves an engine the learner paused alone', (
+    tester,
+  ) async {
+    final engine = _FakeEngine();
+    await tester.pumpWidget(_host(engineFactory: () => engine));
+    await _enable(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pause analysis'));
+    await tester.pumpAndSettle();
+    final requestCount = engine.requests.length;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(engine.requests, hasLength(requestCount));
+    expect(find.text('Resume analysis'), findsOneWidget);
   });
 
   testWidgets('disabling eligibility clears output and stops the engine', (
@@ -693,15 +711,11 @@ void main() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('engine-controls-menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Hide best-move arrow'));
+      _action(panelKey, 'Hide best-move arrow');
       await tester.pumpAndSettle();
       expect(arrowUpdates.last, isEmpty);
 
-      await tester.tap(find.byKey(const ValueKey('engine-controls-menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Show best-move arrow'));
+      _action(panelKey, 'Show best-move arrow');
       await tester.pumpAndSettle();
       expect(arrowUpdates.last, ['e2e4']);
 
@@ -719,7 +733,7 @@ void main() {
       await tester.pump();
       expect(arrowUpdates.last, ['e7e5']);
 
-      await tester.tap(find.byType(Switch));
+      unawaited(panelKey.currentState!.setEngineRequested(false));
       await tester.pumpAndSettle();
       expect(arrowUpdates.last, isEmpty);
       final updatesBeforeLeave = arrowUpdates.length;
@@ -751,20 +765,32 @@ void main() {
 }
 
 Future<void> _enable(WidgetTester tester) async {
-  await tester.tap(_engineToggle(tester));
+  await _turnOn(tester);
   await tester.pumpAndSettle();
 }
 
 Future<void> _enableWithoutSettling(WidgetTester tester) async {
-  await tester.tap(_engineToggle(tester));
+  await _turnOn(tester);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 1));
 }
 
-Finder _engineToggle(WidgetTester tester) {
+/// A compact panel leaves the on/off control to its owner.
+Future<void> _turnOn(WidgetTester tester) async {
   final tile = find.byType(SwitchListTile);
-  return tile.evaluate().isNotEmpty ? tile : find.byType(Switch);
+  if (tile.evaluate().isNotEmpty) return tester.tap(tile);
+  unawaited(
+    tester
+        .state<AnalysisPanelState>(find.byType(AnalysisPanel))
+        .setEngineRequested(true),
+  );
 }
+
+void _action(GlobalKey<AnalysisPanelState> panel, String label) => panel
+    .currentState!
+    .engineActions
+    .singleWhere((action) => action.label == label)
+    .run();
 
 Widget _host({
   String startingFen = _startFen,

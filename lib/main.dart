@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
 import 'app/dependencies.dart';
 import 'app/theme_controller.dart';
+import 'features/analysis/presentation/engine_preference.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,6 +19,7 @@ Future<void> main() async {
     PgnTrainingReaderApp(
       dependencies: AppDependencies(
         themeController: ThemeController(preferences: preferences),
+        enginePreference: EnginePreference(preferences: preferences),
       ),
     ),
   );

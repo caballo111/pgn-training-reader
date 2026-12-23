@@ -16,6 +16,17 @@ import 'package:pgntrainingreader/features/import_library/application/import_con
 
 void main() {
   group('ImportController workflow', () {
+    test('stores the solution sign chosen for this import', () async {
+      final harness = _Harness();
+      harness.controller.solutionMarker = 'two signs';
+      await harness.controller.selectAndImport();
+      expect(harness.repository.sources, isEmpty);
+
+      harness.controller.solutionMarker = ' # ';
+      await harness.controller.selectAndImport();
+      expect(harness.repository.sources.single.solutionMarker, '#');
+    });
+
     test(
       'copies source, registers it, then publishes index progress',
       () async {

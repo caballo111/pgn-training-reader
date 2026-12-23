@@ -42,7 +42,7 @@ void main() {
     final schemaVersion = await database
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(schemaVersion.read<int>('user_version'), 7);
+    expect(schemaVersion.read<int>('user_version'), 8);
   });
 
   test('creates every declared query index', () async {

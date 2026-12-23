@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../domain/chess_content/solution_marker.dart';
 import 'database_migrator.dart';
 
 part 'app_database.g.dart';
@@ -32,7 +33,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => DatabaseMigrator(
@@ -45,6 +46,10 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('PRAGMA foreign_keys = ON');
     },
     steps: <int, DatabaseMigrationStep>{
+      7: DatabaseMigrationStep(
+        migrate: (migrator) =>
+            migrator.addColumn(pgnSources, pgnSources.solutionMarker),
+      ),
       6: DatabaseMigrationStep(
         migrate: (migrator) => _installPuzzleSettings(migrator.database),
       ),
@@ -151,6 +156,8 @@ class PgnSources extends Table {
   IntColumn get scannerVersion => integer()();
   TextColumn get importState => text()();
   IntColumn get safeCheckpoint => integer().withDefault(const Constant(0))();
+  TextColumn get solutionMarker =>
+      text().withDefault(const Constant(defaultSolutionMarker))();
   IntColumn get createdAtMicros => integer()();
   IntColumn get updatedAtMicros => integer()();
 

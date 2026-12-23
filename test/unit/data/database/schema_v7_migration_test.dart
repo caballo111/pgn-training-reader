@@ -32,11 +32,16 @@ void main() {
         "INSERT INTO puzzle_attempts (id, block_id, cycle_id, session_id, status, outcome, started_at_micros, completed_at_micros, active_milliseconds) VALUES ('old-attempt', 'block', 'cycle', 'session', 'finalized', 'Passed', 1, 2, 1)",
       );
       await current.customStatement('DROP TABLE app_settings');
+      await current.customStatement(
+        'ALTER TABLE pgn_sources DROP COLUMN solution_marker',
+      );
       await current.customStatement('PRAGMA user_version = 6');
       await current.close();
 
       final migrated = AppDatabase(NativeDatabase(file));
       addTearDown(migrated.close);
+      final source = await migrated.select(migrated.pgnSources).getSingle();
+      expect(source.solutionMarker, '✔');
       final oldAttempt = await migrated
           .select(migrated.puzzleAttempts)
           .getSingle();

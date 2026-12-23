@@ -6,6 +6,34 @@ import 'package:pgntrainingreader/domain/library/pgn_source_repository.dart';
 import 'package:pgntrainingreader/features/browse_library/presentation/manage_library_page.dart';
 
 void main() {
+  testWidgets('changes the solution sign of an imported book', (tester) async {
+    final sources = _Sources();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ManageLibraryPage(
+          sourceRepository: sources,
+          onAddBook: () async {},
+          removeBook: (_) => throw UnimplementedError(),
+          pendingCleanupSourceIds: () async => const [],
+          retryCleanup: (_) => throw UnimplementedError(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Book actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Solution sign'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'two signs');
+    await tester.pump();
+    expect(find.text('Use one sign without spaces or braces.'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '#');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(sources.values.single.solutionMarker, '#');
+  });
+
   testWidgets('adds a book through callback and refreshes the list', (
     tester,
   ) async {
@@ -203,7 +231,11 @@ final class _Sources implements PgnSourceRepository {
   }
 
   @override
-  Future<void> update(PgnSource source) async {}
+  Future<void> update(PgnSource source) async {
+    final index = values.indexWhere((value) => value.id == source.id);
+    if (index >= 0) values[index] = source;
+    _known[source.id] = source;
+  }
 
   @override
   Future<void> remove({required String id, required DateTime removedAt}) async {

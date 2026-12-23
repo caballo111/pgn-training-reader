@@ -130,6 +130,18 @@ class $PgnSourcesTable extends PgnSources
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _solutionMarkerMeta = const VerificationMeta(
+    'solutionMarker',
+  );
+  @override
+  late final GeneratedColumn<String> solutionMarker = GeneratedColumn<String>(
+    'solution_marker',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(defaultSolutionMarker),
+  );
   static const VerificationMeta _createdAtMicrosMeta = const VerificationMeta(
     'createdAtMicros',
   );
@@ -165,6 +177,7 @@ class $PgnSourcesTable extends PgnSources
     scannerVersion,
     importState,
     safeCheckpoint,
+    solutionMarker,
     createdAtMicros,
     updatedAtMicros,
   ];
@@ -277,6 +290,15 @@ class $PgnSourcesTable extends PgnSources
         ),
       );
     }
+    if (data.containsKey('solution_marker')) {
+      context.handle(
+        _solutionMarkerMeta,
+        solutionMarker.isAcceptableOrUnknown(
+          data['solution_marker']!,
+          _solutionMarkerMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_at_micros')) {
       context.handle(
         _createdAtMicrosMeta,
@@ -352,6 +374,10 @@ class $PgnSourcesTable extends PgnSources
         DriftSqlType.int,
         data['${effectivePrefix}safe_checkpoint'],
       )!,
+      solutionMarker: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}solution_marker'],
+      )!,
       createdAtMicros: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at_micros'],
@@ -381,6 +407,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
   final int scannerVersion;
   final String importState;
   final int safeCheckpoint;
+  final String solutionMarker;
   final int createdAtMicros;
   final int updatedAtMicros;
   const PgnSource({
@@ -395,6 +422,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
     required this.scannerVersion,
     required this.importState,
     required this.safeCheckpoint,
+    required this.solutionMarker,
     required this.createdAtMicros,
     required this.updatedAtMicros,
   });
@@ -422,6 +450,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
     map['scanner_version'] = Variable<int>(scannerVersion);
     map['import_state'] = Variable<String>(importState);
     map['safe_checkpoint'] = Variable<int>(safeCheckpoint);
+    map['solution_marker'] = Variable<String>(solutionMarker);
     map['created_at_micros'] = Variable<int>(createdAtMicros);
     map['updated_at_micros'] = Variable<int>(updatedAtMicros);
     return map;
@@ -450,6 +479,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
       scannerVersion: Value(scannerVersion),
       importState: Value(importState),
       safeCheckpoint: Value(safeCheckpoint),
+      solutionMarker: Value(solutionMarker),
       createdAtMicros: Value(createdAtMicros),
       updatedAtMicros: Value(updatedAtMicros),
     );
@@ -474,6 +504,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
       scannerVersion: serializer.fromJson<int>(json['scannerVersion']),
       importState: serializer.fromJson<String>(json['importState']),
       safeCheckpoint: serializer.fromJson<int>(json['safeCheckpoint']),
+      solutionMarker: serializer.fromJson<String>(json['solutionMarker']),
       createdAtMicros: serializer.fromJson<int>(json['createdAtMicros']),
       updatedAtMicros: serializer.fromJson<int>(json['updatedAtMicros']),
     );
@@ -493,6 +524,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
       'scannerVersion': serializer.toJson<int>(scannerVersion),
       'importState': serializer.toJson<String>(importState),
       'safeCheckpoint': serializer.toJson<int>(safeCheckpoint),
+      'solutionMarker': serializer.toJson<String>(solutionMarker),
       'createdAtMicros': serializer.toJson<int>(createdAtMicros),
       'updatedAtMicros': serializer.toJson<int>(updatedAtMicros),
     };
@@ -510,6 +542,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
     int? scannerVersion,
     String? importState,
     int? safeCheckpoint,
+    String? solutionMarker,
     int? createdAtMicros,
     int? updatedAtMicros,
   }) => PgnSource(
@@ -528,6 +561,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
     scannerVersion: scannerVersion ?? this.scannerVersion,
     importState: importState ?? this.importState,
     safeCheckpoint: safeCheckpoint ?? this.safeCheckpoint,
+    solutionMarker: solutionMarker ?? this.solutionMarker,
     createdAtMicros: createdAtMicros ?? this.createdAtMicros,
     updatedAtMicros: updatedAtMicros ?? this.updatedAtMicros,
   );
@@ -562,6 +596,9 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
       safeCheckpoint: data.safeCheckpoint.present
           ? data.safeCheckpoint.value
           : this.safeCheckpoint,
+      solutionMarker: data.solutionMarker.present
+          ? data.solutionMarker.value
+          : this.solutionMarker,
       createdAtMicros: data.createdAtMicros.present
           ? data.createdAtMicros.value
           : this.createdAtMicros,
@@ -585,6 +622,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
           ..write('scannerVersion: $scannerVersion, ')
           ..write('importState: $importState, ')
           ..write('safeCheckpoint: $safeCheckpoint, ')
+          ..write('solutionMarker: $solutionMarker, ')
           ..write('createdAtMicros: $createdAtMicros, ')
           ..write('updatedAtMicros: $updatedAtMicros')
           ..write(')'))
@@ -604,6 +642,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
     scannerVersion,
     importState,
     safeCheckpoint,
+    solutionMarker,
     createdAtMicros,
     updatedAtMicros,
   );
@@ -622,6 +661,7 @@ class PgnSource extends DataClass implements Insertable<PgnSource> {
           other.scannerVersion == this.scannerVersion &&
           other.importState == this.importState &&
           other.safeCheckpoint == this.safeCheckpoint &&
+          other.solutionMarker == this.solutionMarker &&
           other.createdAtMicros == this.createdAtMicros &&
           other.updatedAtMicros == this.updatedAtMicros);
 }
@@ -638,6 +678,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
   final Value<int> scannerVersion;
   final Value<String> importState;
   final Value<int> safeCheckpoint;
+  final Value<String> solutionMarker;
   final Value<int> createdAtMicros;
   final Value<int> updatedAtMicros;
   final Value<int> rowid;
@@ -653,6 +694,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
     this.scannerVersion = const Value.absent(),
     this.importState = const Value.absent(),
     this.safeCheckpoint = const Value.absent(),
+    this.solutionMarker = const Value.absent(),
     this.createdAtMicros = const Value.absent(),
     this.updatedAtMicros = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -669,6 +711,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
     required int scannerVersion,
     required String importState,
     this.safeCheckpoint = const Value.absent(),
+    this.solutionMarker = const Value.absent(),
     required int createdAtMicros,
     required int updatedAtMicros,
     this.rowid = const Value.absent(),
@@ -691,6 +734,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
     Expression<int>? scannerVersion,
     Expression<String>? importState,
     Expression<int>? safeCheckpoint,
+    Expression<String>? solutionMarker,
     Expression<int>? createdAtMicros,
     Expression<int>? updatedAtMicros,
     Expression<int>? rowid,
@@ -707,6 +751,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
       if (scannerVersion != null) 'scanner_version': scannerVersion,
       if (importState != null) 'import_state': importState,
       if (safeCheckpoint != null) 'safe_checkpoint': safeCheckpoint,
+      if (solutionMarker != null) 'solution_marker': solutionMarker,
       if (createdAtMicros != null) 'created_at_micros': createdAtMicros,
       if (updatedAtMicros != null) 'updated_at_micros': updatedAtMicros,
       if (rowid != null) 'rowid': rowid,
@@ -725,6 +770,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
     Value<int>? scannerVersion,
     Value<String>? importState,
     Value<int>? safeCheckpoint,
+    Value<String>? solutionMarker,
     Value<int>? createdAtMicros,
     Value<int>? updatedAtMicros,
     Value<int>? rowid,
@@ -741,6 +787,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
       scannerVersion: scannerVersion ?? this.scannerVersion,
       importState: importState ?? this.importState,
       safeCheckpoint: safeCheckpoint ?? this.safeCheckpoint,
+      solutionMarker: solutionMarker ?? this.solutionMarker,
       createdAtMicros: createdAtMicros ?? this.createdAtMicros,
       updatedAtMicros: updatedAtMicros ?? this.updatedAtMicros,
       rowid: rowid ?? this.rowid,
@@ -783,6 +830,9 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
     if (safeCheckpoint.present) {
       map['safe_checkpoint'] = Variable<int>(safeCheckpoint.value);
     }
+    if (solutionMarker.present) {
+      map['solution_marker'] = Variable<String>(solutionMarker.value);
+    }
     if (createdAtMicros.present) {
       map['created_at_micros'] = Variable<int>(createdAtMicros.value);
     }
@@ -809,6 +859,7 @@ class PgnSourcesCompanion extends UpdateCompanion<PgnSource> {
           ..write('scannerVersion: $scannerVersion, ')
           ..write('importState: $importState, ')
           ..write('safeCheckpoint: $safeCheckpoint, ')
+          ..write('solutionMarker: $solutionMarker, ')
           ..write('createdAtMicros: $createdAtMicros, ')
           ..write('updatedAtMicros: $updatedAtMicros, ')
           ..write('rowid: $rowid')
@@ -7612,6 +7663,7 @@ typedef $$PgnSourcesTableCreateCompanionBuilder = PgnSourcesCompanion Function({
   required int scannerVersion,
   required String importState,
   Value<int> safeCheckpoint,
+  Value<String> solutionMarker,
   required int createdAtMicros,
   required int updatedAtMicros,
   Value<int> rowid,
@@ -7628,6 +7680,7 @@ typedef $$PgnSourcesTableUpdateCompanionBuilder = PgnSourcesCompanion Function({
   Value<int> scannerVersion,
   Value<String> importState,
   Value<int> safeCheckpoint,
+  Value<String> solutionMarker,
   Value<int> createdAtMicros,
   Value<int> updatedAtMicros,
   Value<int> rowid,
@@ -7735,6 +7788,11 @@ class $$PgnSourcesTableFilterComposer
 
   ColumnFilters<int> get safeCheckpoint => $composableBuilder(
     column: $table.safeCheckpoint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get solutionMarker => $composableBuilder(
+    column: $table.solutionMarker,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7863,6 +7921,11 @@ class $$PgnSourcesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get solutionMarker => $composableBuilder(
+    column: $table.solutionMarker,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAtMicros => $composableBuilder(
     column: $table.createdAtMicros,
     builder: (column) => ColumnOrderings(column),
@@ -7931,6 +7994,11 @@ class $$PgnSourcesTableAnnotationComposer
 
   GeneratedColumn<int> get safeCheckpoint => $composableBuilder(
     column: $table.safeCheckpoint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get solutionMarker => $composableBuilder(
+    column: $table.solutionMarker,
     builder: (column) => column,
   );
 
@@ -8034,6 +8102,7 @@ class $$PgnSourcesTableTableManager
                 Value<int> scannerVersion = const Value.absent(),
                 Value<String> importState = const Value.absent(),
                 Value<int> safeCheckpoint = const Value.absent(),
+                Value<String> solutionMarker = const Value.absent(),
                 Value<int> createdAtMicros = const Value.absent(),
                 Value<int> updatedAtMicros = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -8049,6 +8118,7 @@ class $$PgnSourcesTableTableManager
                 scannerVersion: scannerVersion,
                 importState: importState,
                 safeCheckpoint: safeCheckpoint,
+                solutionMarker: solutionMarker,
                 createdAtMicros: createdAtMicros,
                 updatedAtMicros: updatedAtMicros,
                 rowid: rowid,
@@ -8066,6 +8136,7 @@ class $$PgnSourcesTableTableManager
                 required int scannerVersion,
                 required String importState,
                 Value<int> safeCheckpoint = const Value.absent(),
+                Value<String> solutionMarker = const Value.absent(),
                 required int createdAtMicros,
                 required int updatedAtMicros,
                 Value<int> rowid = const Value.absent(),
@@ -8081,6 +8152,7 @@ class $$PgnSourcesTableTableManager
                 scannerVersion: scannerVersion,
                 importState: importState,
                 safeCheckpoint: safeCheckpoint,
+                solutionMarker: solutionMarker,
                 createdAtMicros: createdAtMicros,
                 updatedAtMicros: updatedAtMicros,
                 rowid: rowid,

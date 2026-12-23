@@ -249,7 +249,7 @@ final class _TrainingSetsPageState extends State<TrainingSetsPage> {
                 contentPadding: EdgeInsets.zero,
                 title: Text('Key Moves'),
                 subtitle: Text(
-                  'Complete at an authored ✔ marker; use the full line when none exists.',
+                  'Complete at the book’s solution sign; use the full line when none exists.',
                 ),
               ),
             ),

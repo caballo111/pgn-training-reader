@@ -200,6 +200,7 @@ final class DriftPgnSourceRepository implements PgnSourceRepository {
     scannerVersion: row.scannerVersion,
     importState: row.importState,
     safeCheckpoint: row.safeCheckpoint,
+    solutionMarker: row.solutionMarker,
     createdAt: _fromMicros(row.createdAtMicros),
     updatedAt: _fromMicros(row.updatedAtMicros),
   );
@@ -217,6 +218,7 @@ final class DriftPgnSourceRepository implements PgnSourceRepository {
         scannerVersion: source.scannerVersion,
         importState: source.importState,
         safeCheckpoint: Value(source.safeCheckpoint),
+        solutionMarker: Value(source.solutionMarker),
         createdAtMicros: _toMicros(source.createdAt)!,
         updatedAtMicros: _toMicros(source.updatedAt)!,
       );
@@ -233,6 +235,7 @@ final class DriftPgnSourceRepository implements PgnSourceRepository {
         scannerVersion: Value(source.scannerVersion),
         importState: Value(source.importState),
         safeCheckpoint: Value(source.safeCheckpoint),
+        solutionMarker: Value(source.solutionMarker),
         createdAtMicros: Value(_toMicros(source.createdAt)!),
         updatedAtMicros: Value(_toMicros(source.updatedAt)!),
       );
@@ -261,6 +264,7 @@ extension on PgnSource {
     scannerVersion: scannerVersion,
     importState: importState,
     safeCheckpoint: safeCheckpoint,
+    solutionMarker: solutionMarker,
     createdAt: oldCreatedAt,
     updatedAt: updatedAt,
   );
@@ -281,6 +285,7 @@ extension on PgnSource {
     scannerVersion: scannerVersion,
     importState: importState,
     safeCheckpoint: safeCheckpoint,
+    solutionMarker: solutionMarker,
     createdAt: createdAt,
     updatedAt: updatedAt,
   );

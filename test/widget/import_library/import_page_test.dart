@@ -35,6 +35,28 @@ void main() {
       expect(harness.controller.state.status, ImportStatus.idle);
     });
 
+    testWidgets('blocks file selection while the solution sign is invalid', (
+      tester,
+    ) async {
+      await _pumpPage(tester, harness);
+      expect(find.text('✔'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField), 'two signs');
+      await tester.pump();
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+
+      await tester.enterText(find.byType(TextFormField), '');
+      await tester.pump();
+      expect(harness.controller.solutionMarker, isEmpty);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+    });
+
     testWidgets('renders selecting state with selection action unavailable', (
       tester,
     ) async {

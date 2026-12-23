@@ -199,7 +199,10 @@ When the user submits one of those legal moves
 Then the move is accepted and the puzzle advances according to the authored
 solution tree  
 And an explicitly authored alternative variation is accepted wherever it is
-available.
+available, unless the main line reaches the source's solution sign and the
+alternative does not
+And such an unmarked side line leaves the attempt open, unscored, and at the
+same position, with a message to try again.
 
 #### Scenario 11 — Record a first error and continue concealed practice
 
@@ -227,8 +230,8 @@ And full review navigation is available through an explicit Next action.
 #### Scenario 12a — Stop at a key move or complete every move
 
 Given a cycle snapshots either key-move or all-moves completion
-When the learner reaches a solution node marked by a standalone `✔` token in
-its comment
+When the learner reaches a solution node marked by the source's standalone
+solution sign (`✔` by default) in its comment
 Then key-move policy finalizes at that node when it lies on the accepted
 branch
 But all-moves policy continues through the authored continuation
@@ -432,7 +435,9 @@ And the user receives an actionable recovery path rather than silent data loss.
 - **FR-026b**: Puzzle completion policy MUST be either `keyMoves` or
   `allMoves`. A standalone solve interaction selects its policy for that
   interaction; a cycle freezes its selected policy at cycle creation. A
-  completion marker is a standalone `✔` token in a move comment. Under
+  completion marker is the source's solution sign as a standalone token in a
+  move comment. The sign is `✔` by default, MUST be configurable per import,
+  and MAY be empty when the source has none. Under
   `keyMoves`, credit completes at a marker on the accepted branch. If that
   branch has no marker, credit falls back at that branch's endpoint,
   regardless of markers on other variations. `allMoves` completes only at an

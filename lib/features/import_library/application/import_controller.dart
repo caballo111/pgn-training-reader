@@ -11,6 +11,7 @@ import '../../../data/file_access/managed_file_source.dart';
 import '../../../data/file_access/source_fingerprint.dart';
 import '../../../data/pgn/pgn_indexer.dart';
 import '../../../domain/chess_content/pgn_source.dart';
+import '../../../domain/chess_content/solution_marker.dart';
 import '../../../domain/library/pgn_import_service.dart';
 import '../../../domain/library/pgn_source_repository.dart';
 
@@ -130,6 +131,16 @@ final class ImportController extends ChangeNotifier {
   ImportState _state = ImportState();
   ImportState get state => _state;
 
+  String _solutionMarker = defaultSolutionMarker;
+
+  /// Sign stored with the next imported PGN, exactly as entered.
+  String get solutionMarker => _solutionMarker;
+  set solutionMarker(String value) {
+    if (_disposed || _state.isBusy || value == _solutionMarker) return;
+    _solutionMarker = value;
+    notifyListeners();
+  }
+
   bool _disposed = false;
   int _runNumber = 0;
   bool _cancelRequested = false;
@@ -144,6 +155,7 @@ final class ImportController extends ChangeNotifier {
   /// Selects a PGN, copies it into app storage, then indexes the managed copy.
   Future<void> selectAndImport() async {
     if (_disposed || _state.isBusy) return;
+    if (solutionMarkerError(_solutionMarker) != null) return;
     _resetOperationContext();
     final run = ++_runNumber;
     SelectedFileSource? selected;
@@ -257,6 +269,7 @@ final class ImportController extends ChangeNotifier {
         scannerVersion: source.scannerVersion,
         importState: sameRevision ? 'indexed' : 'sourceChanged',
         safeCheckpoint: sameRevision ? source.safeCheckpoint : 0,
+        solutionMarker: source.solutionMarker,
         createdAt: source.createdAt,
         updatedAt: now,
       );
@@ -473,6 +486,7 @@ final class ImportController extends ChangeNotifier {
       scannerVersion: scannerVersion,
       importState: 'pending',
       safeCheckpoint: 0,
+      solutionMarker: _solutionMarker,
       createdAt: now,
       updatedAt: now,
     );
